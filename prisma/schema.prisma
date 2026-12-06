@@ -704,7 +704,8 @@ model CustomMessage {
   mode            String    @default("components_v2") // components_v2, embed, plain
   channelId       String?
   messageId       String?
-  content         String?   // Plain text / fallback content (only used when not components_v2)
+  companionMessageId String?
+  content         String?   // Standard content or companion text for Components V2
   flags           Int?      @default(32768) // 32768 = MessageFlags.IsComponentsV2
   accentColor     String?   @default("#5865F2")
   spoiler         Boolean   @default(false)
@@ -714,6 +715,22 @@ model CustomMessage {
   lastSentAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+}
+
+model ScheduledCustomMessage {
+  id          String    @id @default(uuid())
+  guildId     String
+  channelId   String
+  name        String
+  payload     String
+  scheduledAt DateTime
+  status      String    @default("pending")
+  startedAt   DateTime?
+  messageId   String?
+  error       String?
+
+  @@index([status, scheduledAt])
+  @@index([guildId, scheduledAt])
 }
 
 model WelcomeSetting {

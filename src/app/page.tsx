@@ -655,6 +655,7 @@ function DashboardContent() {
         )}
         {currentView === "custom-messages" && (
           <CustomMessagesView
+            key={selectedGuildId}
             channels={channels}
             roles={roles}
             emojis={emojis}

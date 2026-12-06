@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   Client,
   TextChannel,
@@ -5,12 +6,13 @@ import {
   GuildMember,
   Interaction,
   MessageFlags,
+  MessageMentionOptions,
   EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
 } from "discord.js";
-import { getCustomMessageById, updateCustomMessage } from "../services/customMessageService";
+import { getCustomMessageById, getCustomMessageForButton, updateCustomMessage } from "../services/customMessageService";
 import { parseAndValidateEmoji } from "../utils/emojiValidator";
 
 function isValidUrl(str?: string | null): boolean {
@@ -578,9 +580,41 @@ export function buildClassicEmbedPayload(data: any) {
 export function buildCustomMessagePayload(data: any) {
   if (data.mode === "components_v2" || !data.mode) {
     return buildComponentsV2Payload(data);
-  } else {
-    return buildClassicEmbedPayload(data);
   }
+  if (data.mode === "plain") {
+    const content = getChannelMessageContent(data);
+    if (!content) throw new Error("Gib einen Nachrichtentext ein.");
+    return { content };
+  }
+  return buildClassicEmbedPayload(data);
+}
+
+const textMentions: MessageMentionOptions = { parse: ["users", "roles"] };
+
+function getChannelMessageContent(data: any): string {
+  if (data.content != null && typeof data.content !== "string") {
+    throw new Error("Der Nachrichtentext muss aus Text bestehen.");
+  }
+  const content = data.content?.trim() || "";
+  if (content.length > 2000) throw new Error("Discord erlaubt maximal 2.000 Zeichen im Nachrichtentext.");
+  return content;
+}
+
+export function buildChannelMessage(data: any) {
+  const content = getChannelMessageContent(data);
+  if (data.mode === "components_v2" || !data.mode) {
+    return {
+      payload: buildComponentsV2Payload({ ...data, content: null }),
+      companion: content ? { content, allowedMentions: textMentions } : undefined,
+    };
+  }
+  return { payload: { ...buildCustomMessagePayload({ ...data, content }), allowedMentions: textMentions } };
+}
+
+function sendNonce(scheduleId?: string, part = "message") {
+  if (!scheduleId) return {};
+  const nonce = createHash("sha256").update(`${scheduleId}:${part}`).digest("base64url").slice(0, 25);
+  return { nonce, enforceNonce: true };
 }
 
 /**
@@ -590,13 +624,14 @@ export async function deployCustomMessage(
   client: Client,
   guildId: string,
   messageIdOrData: string | any,
-  targetChannelId?: string
+  targetChannelId?: string,
+  schedule?: { id: string; onPublished: (messageId: string) => Promise<void> }
 ) {
   const isId = typeof messageIdOrData === "string";
   let messageRecord: any = null;
 
   if (isId) {
-    messageRecord = await getCustomMessageById(messageIdOrData);
+    messageRecord = await getCustomMessageById(messageIdOrData, guildId);
     if (!messageRecord) throw new Error("Custom message not found in database.");
   } else {
     messageRecord = messageIdOrData;
@@ -615,30 +650,33 @@ export async function deployCustomMessage(
 
   // 2. Fetch Channel
   const channel = (await guild.channels.fetch(channelId).catch(() => null)) as TextChannel;
-  if (!channel || !channel.isTextBased()) {
+  if (!channel || channel.guildId !== guildId || !channel.isSendable()) {
     throw new Error("The target channel was not found or is not a text-based channel.");
   }
 
   // 3. Resolve :emoji_name: aliases against this guild, then build payload.
   const resolvedMessageRecord = await resolveGuildEmojiShortcodes(messageRecord, guild);
-  const payload = buildCustomMessagePayload(resolvedMessageRecord);
+  const { payload, companion } = buildChannelMessage(resolvedMessageRecord);
+  const isV2 = messageRecord.mode === "components_v2" || !messageRecord.mode;
 
   let sentMessage;
+  let edited = false;
   const existingMessageId = messageRecord.messageId;
 
   if (existingMessageId && (!targetChannelId || targetChannelId === messageRecord.channelId)) {
     try {
       const existingMessage = await channel.messages.fetch(existingMessageId).catch(() => null);
-      if (existingMessage) {
-        const editPayload = messageRecord.mode === "components_v2" || !messageRecord.mode
+      if (existingMessage && (isV2 || !existingMessage.flags.has(MessageFlags.IsComponentsV2))) {
+        const editPayload = isV2
           ? {
               ...payload,
               // Required when converting a legacy message to Components V2.
               content: null,
               embeds: [],
             }
-          : payload;
+          : { content: null, embeds: [], components: [], ...payload };
         sentMessage = await existingMessage.edit(editPayload);
+        edited = true;
       }
     } catch (e) {
       console.warn("[CustomMessage] Editing existing message failed, creating new message:", formatDiscordApiError(e));
@@ -647,7 +685,7 @@ export async function deployCustomMessage(
 
   if (!sentMessage) {
     try {
-      sentMessage = await channel.send(payload);
+      sentMessage = await channel.send({ ...payload, ...sendNonce(schedule?.id) });
     } catch (sendErr: any) {
       const discordError = formatDiscordApiError(sendErr);
       console.error("[CustomMessage] Error sending message:", discordError);
@@ -661,13 +699,42 @@ export async function deployCustomMessage(
     }
   }
 
-  // 4. Update database record if persistent
+  // Save the rich message before delivering its companion so edits can resume
+  // after a companion send fails without creating a second rich message.
+  const previousCompanionId = edited ? messageRecord.companionMessageId : null;
   if (isId && messageRecord.id) {
-    messageRecord = await updateCustomMessage(messageRecord.id, {
+    messageRecord = await updateCustomMessage(messageRecord.id, guildId, {
       channelId: channel.id,
       messageId: sentMessage.id,
       lastSentAt: new Date(),
-    });
+    }, previousCompanionId);
+  }
+  await schedule?.onPublished(sentMessage.id);
+
+  if (companion || previousCompanionId) {
+    try {
+      const previous = previousCompanionId
+        ? await channel.messages.fetch(previousCompanionId).catch(error => {
+            if (error.code === 10008) return null;
+            throw error;
+          })
+        : null;
+      let companionId: string | null = null;
+      if (companion) {
+        const posted = previous
+          ? await previous.edit(companion)
+          : await channel.send({ ...companion, ...sendNonce(schedule?.id, "companion") });
+        companionId = posted.id;
+      } else if (previous) {
+        await previous.delete();
+      }
+
+      if (isId && companionId !== previousCompanionId) {
+        messageRecord = await updateCustomMessage(messageRecord.id, guildId, {}, companionId);
+      }
+    } catch (error) {
+      throw new Error(`Die Hauptnachricht wurde veröffentlicht. Der separate Text konnte nicht aktualisiert werden: ${formatDiscordApiError(error)}`);
+    }
   }
 
   return {
@@ -695,7 +762,7 @@ export async function handleCustomMessageInteraction(client: Client, interaction
   if (!member || !interaction.guild) return;
 
   try {
-    const customMessage = await getCustomMessageById(messageDbId);
+    const customMessage = await getCustomMessageForButton(messageDbId, interaction.guild.id);
     if (!customMessage) {
       await interaction.reply({
         content: "ℹ️ Button action clicked.",
@@ -812,7 +879,7 @@ export async function handleCustomMessageInteraction(client: Client, interaction
       // 3. Send DM
       else if (type === "SEND_DM" && (act.dmText || act.targetCustomMessageId)) {
         if (act.targetCustomMessageId) {
-          const linkedMsg = await getCustomMessageById(act.targetCustomMessageId);
+          const linkedMsg = await getCustomMessageById(act.targetCustomMessageId, interaction.guild.id);
           if (linkedMsg) {
             const resolvedLinkedMsg = await resolveGuildEmojiShortcodes(linkedMsg, interaction.guild);
             const payload = resolvedLinkedMsg.mode === "embed"
@@ -842,7 +909,7 @@ export async function handleCustomMessageInteraction(client: Client, interaction
       // 4. Ephemeral Reply (Custom text OR Linked Saved Custom Message!)
       else if (type === "EPHEMERAL_REPLY" || type === "REPLY") {
         if (act.targetCustomMessageId) {
-          const linkedMsg = await getCustomMessageById(act.targetCustomMessageId);
+          const linkedMsg = await getCustomMessageById(act.targetCustomMessageId, interaction.guild.id);
           if (linkedMsg) {
             const resolvedLinkedMsg = await resolveGuildEmojiShortcodes(linkedMsg, interaction.guild);
             const rawPayload = resolvedLinkedMsg.mode === "embed"

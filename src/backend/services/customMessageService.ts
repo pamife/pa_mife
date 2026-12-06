@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient();
+export const customMessageDb = new PrismaClient();
+const prisma = customMessageDb;
 
 export async function getCustomMessages(guildId: string) {
   return await prisma.customMessage.findMany({
@@ -9,10 +10,22 @@ export async function getCustomMessages(guildId: string) {
   });
 }
 
-export async function getCustomMessageById(id: string) {
+export async function getCustomMessageById(id: string, guildId: string) {
   return await prisma.customMessage.findUnique({
-    where: { id },
+    where: { id, guildId },
   });
+}
+
+export async function getCustomMessageForButton(id: string, guildId: string) {
+  const message = await getCustomMessageById(id, guildId);
+  if (message) return message;
+
+  // Scheduled posts keep the button configuration from the time they were planned.
+  const schedule = await prisma.scheduledCustomMessage.findUnique({
+    where: { id, guildId },
+    select: { payload: true },
+  });
+  return schedule ? JSON.parse(schedule.payload) : null;
 }
 
 export async function createCustomMessage(guildId: string, data: any) {
@@ -36,7 +49,7 @@ export async function createCustomMessage(guildId: string, data: any) {
   });
 }
 
-export async function updateCustomMessage(id: string, data: any) {
+export async function updateCustomMessage(id: string, guildId: string, data: any, companionMessageId?: string | null) {
   const updateData: any = {};
 
   if (data.name !== undefined) updateData.name = data.name;
@@ -44,6 +57,7 @@ export async function updateCustomMessage(id: string, data: any) {
   if (data.mode !== undefined) updateData.mode = data.mode;
   if (data.channelId !== undefined) updateData.channelId = data.channelId;
   if (data.messageId !== undefined) updateData.messageId = data.messageId;
+  if (companionMessageId !== undefined) updateData.companionMessageId = companionMessageId;
   if (data.content !== undefined) updateData.content = data.content;
   if (data.flags !== undefined) updateData.flags = data.flags;
   if (data.accentColor !== undefined) updateData.accentColor = data.accentColor;
@@ -60,19 +74,19 @@ export async function updateCustomMessage(id: string, data: any) {
   if (data.lastSentAt !== undefined) updateData.lastSentAt = data.lastSentAt;
 
   return await prisma.customMessage.update({
-    where: { id },
+    where: { id, guildId },
     data: updateData,
   });
 }
 
-export async function deleteCustomMessage(id: string) {
+export async function deleteCustomMessage(id: string, guildId: string) {
   return await prisma.customMessage.delete({
-    where: { id },
+    where: { id, guildId },
   });
 }
 
-export async function duplicateCustomMessage(id: string) {
-  const existing = await getCustomMessageById(id);
+export async function duplicateCustomMessage(id: string, guildId: string) {
+  const existing = await getCustomMessageById(id, guildId);
   if (!existing) throw new Error("Custom message not found");
 
   return await prisma.customMessage.create({

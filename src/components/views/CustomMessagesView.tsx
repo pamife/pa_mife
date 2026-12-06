@@ -37,6 +37,7 @@ import {
   Wand2,
   Download,
   Smile,
+  CalendarClock,
 } from "lucide-react";
 import { useToast } from "../ToastContainer";
 import { api } from "@/lib/api";
@@ -125,7 +126,7 @@ export interface CustomMessageData {
   guildId: string;
   name: string;
   description?: string;
-  mode: "components_v2" | "embed";
+  mode: "components_v2" | "embed" | "plain";
   channelId?: string;
   messageId?: string | null;
   content?: string;
@@ -162,6 +163,29 @@ interface CustomMessagesViewProps {
   botStatus: { ready: boolean; tag: string; ping: number } | null;
   guilds?: any[];
 }
+
+interface ScheduledMessage {
+  id: string;
+  name: string;
+  channelId: string;
+  scheduledAt: string;
+  status: "pending" | "sending" | "sent" | "failed";
+  messageId: string | null;
+  error: string | null;
+}
+
+const messageModes = {
+  components_v2: "Components V2",
+  embed: "Embed",
+  plain: "Nur Text",
+} as const;
+
+const scheduleStatuses: Record<ScheduledMessage["status"], string> = {
+  pending: "Geplant",
+  sending: "Wird gesendet",
+  sent: "Gesendet",
+  failed: "Fehlgeschlagen",
+};
 
 function toDiscordEmojiMarkup(emoji: GuildEmoji): string {
   return `<${emoji.animated ? "a" : ""}:${emoji.name}:${emoji.id}>`;
@@ -366,7 +390,13 @@ export function CustomMessagesView({
 
   const [savedMessages, setSavedMessages] = useState<CustomMessageData[]>([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"editor" | "library">("editor");
+  const [activeTab, setActiveTab] = useState<"editor" | "library" | "scheduled">("editor");
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [schedules, setSchedules] = useState<ScheduledMessage[] | null>(null);
+  const [scheduleError, setScheduleError] = useState("");
+  const [memberQuery, setMemberQuery] = useState("");
+  const [mentionMembers, setMentionMembers] = useState<Array<{ id: string; displayName: string; user: { username: string } }>>([]);
   const [previewTab, setPreviewTab] = useState<"visual" | "json">("visual");
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
@@ -412,7 +442,96 @@ export function CustomMessagesView({
     componentsConfig: [],
   });
 
-  const textChannels = channels.filter((c) => c.type === 0);
+  const textChannels = channels.filter((channel) => channel.type === 0 || channel.type === 5);
+  const schedulesPath = `/guilds/${selectedGuildId}/custom-messages/schedules`;
+
+  useEffect(() => {
+    if (!selectedGuildId || activeTab !== "scheduled") return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const { data } = await api.get<ScheduledMessage[]>(schedulesPath, { signal: controller.signal });
+        setSchedules(data);
+        setScheduleError("");
+      } catch {
+        if (!controller.signal.aborted) setScheduleError("Geplante Nachrichten konnten nicht geladen werden.");
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 5_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [activeTab, schedulesPath, selectedGuildId]);
+
+  useEffect(() => {
+    if (!selectedGuildId || memberQuery.trim().length < 2) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      try {
+        const { data } = await api.get(`/guilds/${selectedGuildId}/members`, {
+          params: { q: memberQuery.trim(), limit: 10 },
+          signal: controller.signal,
+        });
+        setMentionMembers(data.slice(0, 10));
+      } catch {
+        if (!controller.signal.aborted) setMentionMembers([]);
+      }
+    }, 250);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [memberQuery, selectedGuildId]);
+
+  const insertMention = (mention: string) => {
+    const content = [currentMessage.content?.trimEnd(), mention].filter(Boolean).join(" ");
+    if (content.length > 2000) {
+      showToast("Discord erlaubt maximal 2.000 Zeichen im Nachrichtentext.", "error");
+      return;
+    }
+    setCurrentMessage({ ...currentMessage, content });
+  };
+
+  const handleSchedule = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedGuildId || !currentMessage.channelId) return;
+    const date = new Date(scheduledAt);
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) {
+      showToast("Wähle einen Versandtermin in der Zukunft.", "error");
+      return;
+    }
+    try {
+      setLoading(true);
+      await api.post(schedulesPath, {
+        channelId: currentMessage.channelId,
+        messageData: currentMessage,
+        scheduledAt: date.toISOString(),
+      });
+      setScheduledAt("");
+      setScheduleOpen(false);
+      setActiveTab("scheduled");
+      showToast("Nachricht eingeplant.", "success");
+    } catch (error: any) {
+      showToast(error.response?.data?.error || "Nachricht konnte nicht eingeplant werden.", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const cancelSchedule = async (id: string) => {
+    try {
+      setLoading(true);
+      await api.delete(`${schedulesPath}/${id}`);
+      setSchedules((previous) => previous?.filter((schedule) => schedule.id !== id) ?? null);
+      showToast("Versand abgesagt.", "success");
+    } catch (error: any) {
+      showToast(error.response?.data?.error || "Versand konnte nicht abgesagt werden.", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const renderButtonEmoji = (emoji?: string) => {
     if (!emoji) return null;
@@ -512,6 +631,12 @@ export function CustomMessagesView({
       const parsed = JSON.parse(rawJsonText);
       if (!parsed || typeof parsed !== "object") {
         throw new Error("JSON must be a valid object.");
+      }
+      if (parsed.content != null && typeof parsed.content !== "string") {
+        throw new Error("Der Nachrichtentext muss aus Text bestehen.");
+      }
+      if (parsed.mode !== undefined && !Object.hasOwn(messageModes, parsed.mode)) {
+        throw new Error("Ungültiges Nachrichtenformat.");
       }
 
       setCurrentMessage({
@@ -938,7 +1063,7 @@ export function CustomMessagesView({
                 <Sparkles className="w-3 h-3" /> Discord V2 Komponenten
               </span>
             </div>
-            <p className="text-xs text-slate-400">Interaktive Discord-Nachrichten mit Buttons, Aktionen & JSON-Editor gestalten und versenden</p>
+            <p className="text-xs text-slate-400">Discord-Nachrichten gestalten, sofort senden oder für später planen</p>
           </div>
         </div>
 
@@ -966,6 +1091,13 @@ export function CustomMessagesView({
             >
               <FolderOpen className="w-3.5 h-3.5" />
               <span>Gespeicherte ({savedMessages.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("scheduled")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${activeTab === "scheduled" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"}`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              Geplante
             </button>
           </div>
 
@@ -1013,7 +1145,41 @@ export function CustomMessagesView({
       </header>
 
       {/* Main Content Area */}
-      {activeTab === "library" ? (
+      {activeTab === "scheduled" ? (
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="max-w-4xl mx-auto space-y-4">
+            <h2 className="text-xl font-bold text-white">Geplante Nachrichten</h2>
+            {scheduleError && <p role="alert" className="text-sm text-rose-400">{scheduleError}</p>}
+            {!selectedGuildId && <p className="text-sm text-slate-400">Wähle einen Server aus.</p>}
+            {selectedGuildId && !schedules && !scheduleError && <p className="text-sm text-slate-400">Lädt …</p>}
+            {schedules?.length === 0 && <p className="text-sm text-slate-400">Für diesen Server sind keine Nachrichten eingeplant.</p>}
+            {schedules?.map((schedule) => (
+              <article key={schedule.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-panel p-4">
+                <div className="min-w-0 space-y-1">
+                  <h3 className="break-words text-sm font-bold text-white">{schedule.name}</h3>
+                  <p className="text-xs text-slate-400">
+                    #{channels.find((channel) => channel.id === schedule.channelId)?.name || schedule.channelId}
+                    {" · "}
+                    <time dateTime={schedule.scheduledAt}>{new Date(schedule.scheduledAt).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })}</time>
+                    {" · "}{scheduleStatuses[schedule.status]}
+                  </p>
+                  {schedule.error && <p className="break-words text-xs text-rose-400">{schedule.error}</p>}
+                </div>
+                {schedule.status === "pending" && (
+                  <button disabled={loading} onClick={() => cancelSchedule(schedule.id)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-raised disabled:opacity-50">
+                    Absagen
+                  </button>
+                )}
+                {schedule.messageId && (
+                  <a href={`https://discord.com/channels/${selectedGuildId}/${schedule.channelId}/${schedule.messageId}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-indigo-300 hover:text-white">
+                    In Discord öffnen <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </article>
+            ))}
+          </div>
+        </div>
+      ) : activeTab === "library" ? (
         /* SAVED MESSAGES LIBRARY VIEW */
         <div className="flex-1 p-8 overflow-y-auto bg-canvas space-y-6">
           <div className="flex items-center justify-between max-w-6xl mx-auto">
@@ -1076,7 +1242,7 @@ export function CustomMessagesView({
                             : "bg-zinc-800 text-zinc-400"
                         }`}
                       >
-                        {msg.mode === "components_v2" ? "V2" : "Embed"}
+                        {messageModes[msg.mode]}
                       </span>
                     </div>
 
@@ -1149,28 +1315,18 @@ export function CustomMessagesView({
 
               {/* Mode Switcher */}
               <div className="flex items-center p-1 bg-panel rounded-xl border border-line">
-                <button
-                  onClick={() => setCurrentMessage({ ...currentMessage, mode: "components_v2" })}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                    currentMessage.mode === "components_v2"
-                      ? "bg-discord-brand text-white shadow-sm"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Components V2</span>
-                </button>
-                <button
-                  onClick={() => setCurrentMessage({ ...currentMessage, mode: "embed" })}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                    currentMessage.mode === "embed"
-                      ? "bg-discord-brand text-white shadow-sm"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Classic Embed</span>
-                </button>
+                {(Object.keys(messageModes) as CustomMessageData["mode"][]).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => setCurrentMessage({ ...currentMessage, mode })}
+                    aria-pressed={currentMessage.mode === mode}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                      currentMessage.mode === mode ? "bg-discord-brand text-white shadow-sm" : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {messageModes[mode]}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1189,7 +1345,7 @@ export function CustomMessagesView({
                   )}
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <select
                     value={currentMessage.channelId || ""}
                     onChange={(e) => setCurrentMessage({ ...currentMessage, channelId: e.target.value })}
@@ -1205,12 +1361,104 @@ export function CustomMessagesView({
 
                   <button
                     onClick={handleDeployToDiscord}
-                    disabled={loading || !currentMessage.channelId}
+                    disabled={loading || !currentMessage.channelId || (currentMessage.mode === "plain" && !currentMessage.content?.trim())}
                     className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 transition-all disabled:opacity-50"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>{currentMessage.messageId ? "Update Live Message" : "Send to Discord"}</span>
+                    <span>{currentMessage.messageId ? "Discord-Post aktualisieren" : "Jetzt senden"}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleOpen(!scheduleOpen)}
+                    aria-expanded={scheduleOpen}
+                    className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs font-bold text-white hover:bg-raised"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" /> Versand planen
+                  </button>
+                </div>
+                {scheduleOpen && (
+                  <form onSubmit={handleSchedule} className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+                    <label className="grid gap-1.5 text-xs font-semibold text-slate-300">
+                      Versandtermin ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                      <input
+                        type="datetime-local"
+                        required
+                        value={scheduledAt}
+                        onChange={(event) => setScheduledAt(event.target.value)}
+                        className="rounded-lg border border-line bg-canvas px-3 py-2 text-white [color-scheme:dark]"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={loading || !selectedGuildId || !currentMessage.channelId || (currentMessage.mode === "plain" && !currentMessage.content?.trim())}
+                      className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      Einmalig einplanen
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-panel p-4 space-y-3">
+                <label htmlFor="custom-message-content" className="text-xs font-bold text-slate-200">
+                  {currentMessage.mode === "plain" ? "Nachrichtentext" : "Text außerhalb des Layouts"}
+                </label>
+                <textarea
+                  id="custom-message-content"
+                  value={currentMessage.content || ""}
+                  maxLength={2000}
+                  rows={3}
+                  onChange={(event) => setCurrentMessage({ ...currentMessage, content: event.target.value })}
+                  placeholder="Schreib deine Nachricht oder füge eine Erwähnung ein …"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-white outline-none focus:border-discord-brand"
+                />
+                {currentMessage.mode === "components_v2" && (
+                  <p className="text-xs text-slate-400">Dieser Text wird als separate Discord-Nachricht direkt nach dem Components-V2-Post gesendet.</p>
+                )}
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="relative min-w-36 flex-1">
+                    <input
+                      type="search"
+                      aria-label="Mitglied für Erwähnung suchen"
+                      placeholder="Mitglied suchen"
+                      value={memberQuery}
+                      onChange={(event) => {
+                        setMemberQuery(event.target.value);
+                        setMentionMembers([]);
+                      }}
+                      className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-white"
+                    />
+                    {mentionMembers.length > 0 && (
+                      <ul className="absolute z-10 mt-1 max-h-52 w-full overflow-y-auto rounded-lg border border-line bg-canvas p-1 shadow-xl">
+                        {mentionMembers.map((member) => (
+                          <li key={member.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                insertMention(`<@${member.id}>`);
+                                setMemberQuery("");
+                                setMentionMembers([]);
+                              }}
+                              className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-raised"
+                            >
+                              {member.displayName} <span className="text-slate-400">@{member.user.username}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <select
+                    aria-label="Rolle erwähnen"
+                    value=""
+                    onChange={(event) => insertMention(`<@&${event.target.value}>`)}
+                    className="min-w-36 flex-1 rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-white"
+                  >
+                    <option value="" disabled>Rolle erwähnen</option>
+                    {roles.filter((role) => role.id !== selectedGuildId).map((role) => (
+                      <option key={role.id} value={role.id}>{role.name}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -1817,7 +2065,7 @@ export function CustomMessagesView({
                     </div>
                   </div>
                 </>
-              ) : (
+              ) : currentMessage.mode === "embed" && (
                 /* Classic Embed Form */
                 <div className="p-4 rounded-xl bg-panel border border-line space-y-4">
                   <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
@@ -1992,6 +2240,11 @@ export function CustomMessagesView({
                         <span className="text-[11px] text-zinc-400">Today at 12:00 PM</span>
                       </div>
 
+                      {currentMessage.mode !== "components_v2" && currentMessage.content?.trim() && (
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-zinc-200">
+                          {renderTextWithGuildEmojis(currentMessage.content)}
+                        </p>
+                      )}
                       {/* RENDER DISCORD COMPONENTS V2 CONTAINER */}
                       {currentMessage.mode === "components_v2" ? (
                         <div
@@ -2108,7 +2361,7 @@ export function CustomMessagesView({
                             </div>
                           ))}
                         </div>
-                      ) : (
+                      ) : currentMessage.mode === "embed" && (
                         /* RENDER CLASSIC EMBED */
                         <div
                           className="mt-2 rounded-lg bg-[#242429] p-4 border-l-4 shadow-md space-y-2.5 font-sans"
@@ -2144,6 +2397,11 @@ export function CustomMessagesView({
                             </p>
                           )}
                         </div>
+                      )}
+                      {currentMessage.mode === "components_v2" && currentMessage.content?.trim() && (
+                        <p className="mt-3 whitespace-pre-wrap break-words border-t border-[#45474d] pt-2 text-sm text-zinc-200">
+                          {renderTextWithGuildEmojis(currentMessage.content)}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -2379,7 +2637,7 @@ export function CustomMessagesView({
                               <option value="">-- Select Saved Custom Message --</option>
                               {savedMessages.map((m) => (
                                 <option key={m.id} value={m.id}>
-                                  {m.name} ({m.mode === "components_v2" ? "V2" : "Embed"})
+                                  {m.name} ({messageModes[m.mode]})
                                 </option>
                               ))}
                             </select>
@@ -2479,7 +2737,7 @@ export function CustomMessagesView({
                             <option value="">-- Select Saved Custom Message --</option>
                             {savedMessages.map((m) => (
                               <option key={m.id} value={m.id}>
-                                {m.name} ({m.mode === "components_v2" ? "V2" : "Embed"})
+                                {m.name} ({messageModes[m.mode]})
                               </option>
                             ))}
                           </select>

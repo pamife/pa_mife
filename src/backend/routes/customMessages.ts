@@ -10,12 +10,61 @@ import {
 import { discordClient, isBotReady } from "../bot/client";
 import { deployCustomMessage } from "../bot/customMessageHandler";
 import { requireGuildAccess } from "../middleware/authMiddleware";
+import {
+  cancelScheduledCustomMessage,
+  createScheduledCustomMessage,
+  listScheduledCustomMessages,
+  prepareScheduledCustomMessage,
+} from "../services/scheduledCustomMessageService";
 
 const router = Router();
 
 // Absicherung gegen IDOR: Zugriff nur für berechtigte Nutzer dieses Servers
 router.use(requireGuildAccess("guildId"));
 
+router.get("/:guildId/custom-messages/schedules", async (req, res, next) => {
+  try {
+    res.json(await listScheduledCustomMessages(req.params.guildId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/:guildId/custom-messages/schedules", async (req, res, next) => {
+  let schedule;
+  try {
+    schedule = prepareScheduledCustomMessage(req.params.guildId, req.body);
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : "Ungültige Nachricht." });
+  }
+  try {
+    res.status(201).json(await createScheduledCustomMessage(schedule));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/:guildId/custom-messages/schedules/:scheduleId", async (req, res, next) => {
+  try {
+    if (!await cancelScheduledCustomMessage(req.params.guildId, req.params.scheduleId)) {
+      return res.status(409).json({ error: "Diese Nachricht ist nicht mehr zum Versand vorgemerkt." });
+    }
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.param("id", async (req, res, next, id: string) => {
+  try {
+    if (!await getCustomMessageById(id, req.params.guildId)) {
+      return res.status(404).json({ error: "Custom message not found" });
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 // GET /api/guilds/:guildId/custom-messages - List all custom messages
 router.get("/:guildId/custom-messages", async (req, res) => {
@@ -32,8 +81,8 @@ router.get("/:guildId/custom-messages", async (req, res) => {
 // GET /api/guilds/:guildId/custom-messages/:id - Get single custom message
 router.get("/:guildId/custom-messages/:id", async (req, res) => {
   try {
-    const { id } = req.params;
-    const msg = await getCustomMessageById(id);
+    const { guildId, id } = req.params;
+    const msg = await getCustomMessageById(id, guildId);
     if (!msg) {
       return res.status(404).json({ error: "Custom message not found" });
     }
@@ -59,8 +108,8 @@ router.post("/:guildId/custom-messages", async (req, res) => {
 // PUT /api/guilds/:guildId/custom-messages/:id - Update custom message
 router.put("/:guildId/custom-messages/:id", async (req, res) => {
   try {
-    const { id } = req.params;
-    const updated = await updateCustomMessage(id, req.body);
+    const { guildId, id } = req.params;
+    const updated = await updateCustomMessage(id, guildId, req.body);
     res.json(updated);
   } catch (error: any) {
     console.error("Error updating custom message:", error);
@@ -71,8 +120,8 @@ router.put("/:guildId/custom-messages/:id", async (req, res) => {
 // DELETE /api/guilds/:guildId/custom-messages/:id - Delete custom message
 router.delete("/:guildId/custom-messages/:id", async (req, res) => {
   try {
-    const { id } = req.params;
-    await deleteCustomMessage(id);
+    const { guildId, id } = req.params;
+    await deleteCustomMessage(id, guildId);
     res.json({ success: true, message: "Custom message deleted successfully" });
   } catch (error: any) {
     console.error("Error deleting custom message:", error);
@@ -83,8 +132,8 @@ router.delete("/:guildId/custom-messages/:id", async (req, res) => {
 // POST /api/guilds/:guildId/custom-messages/:id/duplicate - Duplicate custom message
 router.post("/:guildId/custom-messages/:id/duplicate", async (req, res) => {
   try {
-    const { id } = req.params;
-    const duplicated = await duplicateCustomMessage(id);
+    const { guildId, id } = req.params;
+    const duplicated = await duplicateCustomMessage(id, guildId);
     res.status(201).json(duplicated);
   } catch (error: any) {
     console.error("Error duplicating custom message:", error);
@@ -103,7 +152,9 @@ router.post("/:guildId/custom-messages/:id/send", async (req, res) => {
     const { channelId, data } = req.body;
 
     if (data) {
-      await updateCustomMessage(id, data);
+      // The persisted channel and message IDs identify the previous post.
+      const { channelId: _channel, messageId: _message, ...draft } = data;
+      await updateCustomMessage(id, guildId, draft);
     }
 
     const result = await deployCustomMessage(discordClient, guildId, id, channelId);
