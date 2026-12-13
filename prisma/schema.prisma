@@ -727,6 +727,8 @@ model ScheduledCustomMessage {
   status      String    @default("pending")
   startedAt   DateTime?
   messageId   String?
+  companionMessageId String?
+  revision    Int       @default(0)
   error       String?
 
   @@index([status, scheduledAt])

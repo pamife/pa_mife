@@ -625,7 +625,12 @@ export async function deployCustomMessage(
   guildId: string,
   messageIdOrData: string | any,
   targetChannelId?: string,
-  schedule?: { id: string; onPublished: (messageId: string) => Promise<void> }
+  schedule?: {
+    id: string;
+    editOnly?: boolean;
+    skipCompanion?: boolean;
+    onPublished: (messageId: string) => Promise<void>;
+  }
 ) {
   const isId = typeof messageIdOrData === "string";
   let messageRecord: any = null;
@@ -665,7 +670,7 @@ export async function deployCustomMessage(
 
   if (existingMessageId && (!targetChannelId || targetChannelId === messageRecord.channelId)) {
     try {
-      const existingMessage = await channel.messages.fetch(existingMessageId).catch(() => null);
+      const existingMessage = await channel.messages.fetch(existingMessageId);
       if (existingMessage && (isV2 || !existingMessage.flags.has(MessageFlags.IsComponentsV2))) {
         const editPayload = isV2
           ? {
@@ -679,11 +684,17 @@ export async function deployCustomMessage(
         edited = true;
       }
     } catch (e) {
+      if (schedule?.editOnly) {
+        throw new Error(`Discord-Post konnte nicht bearbeitet werden: ${formatDiscordApiError(e)}`);
+      }
       console.warn("[CustomMessage] Editing existing message failed, creating new message:", formatDiscordApiError(e));
     }
   }
 
   if (!sentMessage) {
+    if (schedule?.editOnly) {
+      throw new Error("Der ursprüngliche Discord-Post fehlt oder das Format ist nicht kompatibel.");
+    }
     try {
       sentMessage = await channel.send({ ...payload, ...sendNonce(schedule?.id) });
     } catch (sendErr: any) {
@@ -711,15 +722,16 @@ export async function deployCustomMessage(
   }
   await schedule?.onPublished(sentMessage.id);
 
-  if (companion || previousCompanionId) {
+  let companionId: string | null = previousCompanionId ?? null;
+  if (!schedule?.skipCompanion && (companion || previousCompanionId)) {
     try {
       const previous = previousCompanionId
         ? await channel.messages.fetch(previousCompanionId).catch(error => {
-            if (error.code === 10008) return null;
+            if (error.code === 10008 && (!schedule?.editOnly || !companion)) return null;
             throw error;
           })
         : null;
-      let companionId: string | null = null;
+      companionId = null;
       if (companion) {
         const posted = previous
           ? await previous.edit(companion)
@@ -740,6 +752,7 @@ export async function deployCustomMessage(
   return {
     success: true,
     messageId: sentMessage.id,
+    companionMessageId: companionId,
     channelId: channel.id,
     channelName: channel.name,
     message: messageRecord,

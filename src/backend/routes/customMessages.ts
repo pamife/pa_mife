@@ -13,8 +13,11 @@ import { requireGuildAccess } from "../middleware/authMiddleware";
 import {
   cancelScheduledCustomMessage,
   createScheduledCustomMessage,
+  getScheduledCustomMessage,
   listScheduledCustomMessages,
   prepareScheduledCustomMessage,
+  ScheduleEditError,
+  updateScheduledCustomMessage,
 } from "../services/scheduledCustomMessageService";
 
 const router = Router();
@@ -24,8 +27,11 @@ router.use(requireGuildAccess("guildId"));
 
 router.get("/:guildId/custom-messages/schedules", async (req, res, next) => {
   try {
-    res.json(await listScheduledCustomMessages(req.params.guildId));
+    const page = Number(req.query.page ?? 1);
+    const result = await listScheduledCustomMessages(req.params.guildId, page);
+    res.json(req.query.page === undefined ? result.messages : result);
   } catch (error) {
+    if (error instanceof ScheduleEditError) return res.status(error.status).json({ error: error.message });
     next(error);
   }
 });
@@ -40,6 +46,25 @@ router.post("/:guildId/custom-messages/schedules", async (req, res, next) => {
   try {
     res.status(201).json(await createScheduledCustomMessage(schedule));
   } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:guildId/custom-messages/schedules/:scheduleId", async (req, res, next) => {
+  try {
+    res.json(await getScheduledCustomMessage(req.params.guildId, req.params.scheduleId));
+  } catch (error) {
+    if (error instanceof ScheduleEditError) return res.status(error.status).json({ error: error.message });
+    next(error);
+  }
+});
+
+router.put("/:guildId/custom-messages/schedules/:scheduleId", async (req, res, next) => {
+  try {
+    await updateScheduledCustomMessage(discordClient, req.params.guildId, req.params.scheduleId, req.body);
+    res.sendStatus(204);
+  } catch (error) {
+    if (error instanceof ScheduleEditError) return res.status(error.status).json({ error: error.message });
     next(error);
   }
 });

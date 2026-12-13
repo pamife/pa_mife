@@ -22,6 +22,7 @@
     "test:moderation": "tsx scripts/test-moderation.ts",
     "test:plugins": "tsx scripts/test-plugins.ts",
     "test:giveaways": "tsx scripts/test-giveaways.ts",
+    "test:scheduled-messages": "tsx scripts/test-scheduled-messages.ts",
     "typecheck": "tsc --noEmit",
     "lint": "next lint",
     "test:moderation-workspace": "tsx scripts/test-moderation-workspace.ts",
