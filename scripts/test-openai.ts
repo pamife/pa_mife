@@ -106,8 +106,9 @@ async function run() {
     const params = { response_type: "code", client_id, redirect_uri, resource, state: "my-state", code_challenge_method: "S256",
       code_challenge: createHash("sha256").update(code_verifier).digest("base64url") };
     assert.equal((await api.get("/oauth/authorize", { params: { ...params, redirect_uri: "https://bad.example" } })).status, 400);
-    async function login() {
-      const start = await api.get("/oauth/authorize", { params: { ...params, scope: "offline_access management:request" } });
+    assert.equal((await api.get("/oauth/authorize", { params: { ...params, scope: "management:admin" } })).status, 400);
+    async function login(scope = "offline_access management:request") {
+      const start = await api.get("/oauth/authorize", { params: { ...params, scope } });
       assert.equal(start.status, 302);
       const Cookie = start.headers["set-cookie"]![0].split(";")[0];
       const callback = "/oauth/discord?code=discord&state=" + new URL(start.headers.location).searchParams.get("state");
@@ -117,7 +118,32 @@ async function run() {
     identity = "bad";
     assert.equal((await login()).result.status, 403);
     identity = owner;
-    const { result, Cookie } = await login();
+    const token = (p: Record<string, string>) => api.post("/oauth/token", new URLSearchParams({ resource, client_id, ...p }));
+    const reader = await login("management:read offline_access");
+    assert(!reader.result.data.includes("send_message"));
+    const granted = await api.post("/oauth/consent", new URLSearchParams({
+      csrf: reader.result.data.match(/name="csrf" value="([^"]+)"/)[1], accept: "yes",
+    }), { headers: { Cookie: reader.Cookie, Origin: origin } });
+    const readAuth = { grant_type: "authorization_code", code_verifier, redirect_uri, code: new URL(granted.headers.location).searchParams.get("code")! };
+    assert.equal((await token({ ...readAuth, scope: "management:request" })).status, 400);
+    const readOnly = (await token(readAuth)).data;
+    assert.equal(readOnly.scope, "management:read");
+    const rotate = { grant_type: "refresh_token", refresh_token: readOnly.refresh_token };
+    assert.equal((await token({ ...rotate, scope: "management:request" })).status, 400);
+    const rotated = (await token(rotate)).data;
+    assert.equal(rotated.scope, "management:read");
+    const readHeaders = { Authorization: "Bearer " + rotated.access_token };
+    const catalog = (await api.post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }, { headers: readHeaders })).data.result.tools;
+    assert.deepEqual(catalog.find((t: any) => t.name === "server_status").securitySchemes[0].scopes, ["management:read"]);
+    assert.deepEqual(catalog.find((t: any) => t.name === "send_message").securitySchemes[0].scopes, ["management:read", "management:request"]);
+    const deniedWrite = await api.post("/mcp", { jsonrpc: "2.0", id: 2, method: "tools/call",
+      params: { name: "send_message", arguments: { channelId, text: "Test" } } }, { headers: readHeaders });
+    assert.equal(deniedWrite.status, 403);
+    assert.match(deniedWrite.headers["www-authenticate"], /insufficient_scope/);
+    assert.equal(deniedWrite.data.result._meta["mcp/www_authenticate"][0], deniedWrite.headers["www-authenticate"]);
+    assert.equal(sent.length, 0);
+    const { result, Cookie } = await login("management:request offline_access management:read");
+    assert(result.data.includes("send_message"));
     const csrf = result.data.match(/name="csrf" value="([^"]+)"/)[1];
     const consent = new URLSearchParams({ csrf, accept: "yes" });
     assert.equal((await api.post("/oauth/consent", consent, { headers: { Cookie } })).status, 403);
@@ -125,12 +151,12 @@ async function run() {
     const callback = new URL(redirect.headers.location);
     assert.equal(callback.searchParams.get("iss"), origin);
     assert.equal(callback.searchParams.get("state"), params.state);
-    const token = (p: Record<string, string>) => api.post("/oauth/token", new URLSearchParams({ resource, client_id, ...p }));
     const auth = { grant_type: "authorization_code", code: callback.searchParams.get("code")!, code_verifier, redirect_uri };
     assert.equal((await token({ ...auth, code_verifier: "a".repeat(64) })).status, 400);
     assert.equal((await token({ ...auth, resource: "https://wrong.example" })).status, 400);
     const creds = (await token(auth)).data;
     assert(creds.access_token);
+    assert.equal(creds.scope, "management:read management:request");
     assert.equal((await token(auth)).status, 400);
     const headers = { Authorization: "Bearer " + creds.access_token };
     const rpc = (method: string, args: object = {}, extra = {}) => api.post("/mcp", { jsonrpc: "2.0", id: 1, method, params: args }, { headers: { ...headers, ...extra } });

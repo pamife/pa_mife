@@ -89,6 +89,8 @@ Stand 14.12.2026 laut [OpenAI Help Center](https://help.openai.com/en/articles/1
 
 ## Freigaben
 
+Eine bestehende Anmeldung mit `management:read` kann auch nach Aktivierung von Aktionen weiter lesen. Für Schreibanfragen ist zusätzlich `management:request` erforderlich. Die Tools in ChatGPT aktualisieren und die erweiterte Berechtigung bei Bedarf neu bestätigen. Falls ChatGPT die Standard-Scopes manuell abfragt, für beide Rechte `management:read management:request` verwenden. Die Freigabe per Discord-DM bleibt bei jedem Auftrag erforderlich.
+
 Alle Listen sind kommasepariert. Leere Listen geben nichts frei. `OPENAI_MCP_ORIGIN` leer lassen, wenn ausschließlich Discord-Benachrichtigungen gewünscht sind. Die Origin hat keinen Pfad und keinen abschließenden Slash.
 
 | Variable | Funktion |

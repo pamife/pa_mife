@@ -64,13 +64,16 @@ function mount(app: Express, c: Config, getClient: () => Client) {
     if (!traffic()) return res.set("Retry-After", "60").sendStatus(429);
     router(req, res, () => res.sendStatus(404));
   });
-  const { authenticate, scope } = oauth(router, c);
-  const securitySchemes = [{ type: "oauth2", scopes: [scope] }];
-  const catalog = Array.from(tools, ([name, t]) => ({
-    name, description: t.description, inputSchema: t.inputSchema, securitySchemes, _meta: { securitySchemes },
-    annotations: { readOnlyHint: !t.write, destructiveHint: ["close_ticket", "reopen_ticket", "update_item"].includes(name),
-      openWorldHint: !["management", "create_item", "update_item"].includes(name), idempotentHint: !t.write },
-  }));
+  const { authenticate, read, request, stepUp } = oauth(router, c);
+  const actions = new Set<string>(c.enabled);
+  const catalog = Array.from(tools, ([name, t]) => {
+    const securitySchemes = [{ type: "oauth2", scopes: actions.has(name) ? [read, request] : [read] }];
+    return {
+      name, description: t.description, inputSchema: t.inputSchema, securitySchemes, _meta: { securitySchemes },
+      annotations: { readOnlyHint: !t.write, destructiveHint: ["close_ticket", "reopen_ticket", "update_item"].includes(name),
+        openWorldHint: !["management", "create_item", "update_item"].includes(name), idempotentHint: !t.write },
+    };
+  });
 
   async function handle(req: Request, res: Response) {
     const parsed = rpc.safeParse(req.body);
@@ -96,8 +99,8 @@ function mount(app: Express, c: Config, getClient: () => Client) {
       if (!current && ["notifications/initialized", "notifications/cancelled"].includes(method)) return res.status(202).end();
       return error(-32600, "Invalid request");
     }
-    const result = (value: object) => res.json({ jsonrpc: "2.0", id, result: current ?
-      { ...value, resultType: "complete", _meta: { [prefix + "serverInfo"]: serverInfo } } : value });
+    const result = (value: object, extra?: object) => res.json({ jsonrpc: "2.0", id, result: current ?
+      { ...value, resultType: "complete", _meta: { [prefix + "serverInfo"]: serverInfo, ...extra } } : { ...value, _meta: extra } });
     if (current && method === "server/discover") return result({ ...info, supportedVersions });
     if (!current && method === "initialize") {
       const v = params.protocolVersion;
@@ -110,6 +113,11 @@ function mount(app: Express, c: Config, getClient: () => Client) {
     const tool = typeof params.name === "string" && tools.get(params.name);
     if (!tool) return error(-32602, "Unknown tool", 200);
     if (!calls()) return res.set("Retry-After", "60").sendStatus(429);
+    if (actions.has(params.name as string) && !res.locals.canRequest) {
+      res.status(403).set("WWW-Authenticate", stepUp);
+      return result({ isError: true, content: [{ type: "text", text: "Für Schreibanfragen bitte die Verbindung erneut autorisieren." }] },
+        { "mcp/www_authenticate": [stepUp] });
+    }
     try {
       const { guild } = await server(getClient(), c);
       const data = await tool.run(guild, params.arguments === undefined ? {} : params.arguments);
