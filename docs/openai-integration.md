@@ -30,6 +30,27 @@ docker compose logs --tail=50 backend
 
 5. Den HTTPS-Zugang wie unten begrenzen. Nach späteren Änderungen der `.env` genügt `docker compose up -d --force-recreate backend`. Bei ungültigen IDs, unbekannten Regeln oder widersprüchlichen Freigaben bleibt die Integration aus und das Backend protokolliert einen Hinweis.
 
+## Kostenlos mit vorhandenem Tailscale auf Debian
+
+Eine eigene Domain ist für [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) entbehrlich. Der Dienst macht die HTTPS-Adresse öffentlich. Die erste Aktivierung kann die Funnel-Berechtigung im Tailnet für alle Mitglieder freischalten. Vorher die Richtlinie prüfen. Diese Variante ersetzt den Cloudflare-Schritt.
+
+Im Projektverzeichnis auf dem Host den Namen ermitteln und prüfen, ob bereits ein Dienst auf HTTPS-Port 443 liegt.
+
+```sh
+tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'
+tailscale serve status
+```
+
+In der privaten `.env` die ermittelte Adresse mit `https://` als `OPENAI_MCP_ORIGIN` eintragen und `OPENAI_MCP_UNIX=true` setzen. Die übrigen Einstellungen und die Discord-Rückleitung wie oben einrichten. Nach dem Build im Projektverzeichnis mit freiem HTTPS-Port 443 ausführen.
+
+```sh
+docker compose up -d --force-recreate backend
+test -S "$PWD/data/openai-mcp.sock" && sudo tailscale funnel --bg "unix:$PWD/data/openai-mcp.sock"
+tailscale funnel status
+```
+
+Nur den dedizierten Socket veröffentlichen. Er gehört zum selben Bot-Prozess und stellt ausschließlich die OAuth- und MCP-Routen bereit. Das Dashboard, Socket.IO und die Backend-Ports bleiben außerhalb des Tunnels. Die HTTPS-Prüfungen weiter unten mit dem Tailscale-Namen durchführen. Zum Abschalten dieser Regel `sudo tailscale funnel --https=443 off` verwenden.
+
 ## Erreichbarkeit mit Cloudflare Tunnel
 
 Ein vorhandener oder auf dem Host installierter `cloudflared` kann den vorhandenen Host-Port 3101 erreichen. **Keine Portweiterleitung am Router.** Die bereits in Compose veröffentlichten Ports 3100/3101 auf das vertrauenswürdige Heimnetz bzw. Tailscale begrenzen. Kein Tunnel auf das ganze Backend oder auf Socket.IO. Für einen lokal verwalteten Tunnel die folgende Regel vor der abschließenden 404-Regel einfügen. DNS für den eigenen Host auf diesen Tunnel legen. Weitere Regeln dürfen diesen Host nicht auffangen.

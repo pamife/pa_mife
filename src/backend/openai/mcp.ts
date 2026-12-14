@@ -1,4 +1,5 @@
 import express, { ErrorRequestHandler, Express, Request, Response } from "express";
+import { lstatSync, unlinkSync } from "node:fs";
 import { Client, Events } from "discord.js";
 import { z } from "zod";
 import { server, warning } from "./access";
@@ -20,7 +21,27 @@ const rpc = z.strictObject({
   method: z.string().min(1).max(128), params: record.optional(),
 });
 
+// Dedicated HTTP listener for Tailscale Funnel. Never attach dashboard routes or Socket.IO.
+function listenOnSocket(app: Express, path: string) {
+  const previous = lstatSync(path, { throwIfNoEntry: false });
+  if (previous?.isSocket()) unlinkSync(path);
+  else if (previous) throw new Error("Socket path already in use");
+  return app.listen(path);
+}
+
 export function install(app: Express, c: Config, getClient: () => Client) {
+  if (!c.origin || process.env.OPENAI_MCP_UNIX !== "true") return mount(app, c, getClient);
+  const endpoint = express().disable("x-powered-by");
+  const start = mount(endpoint, c, getClient);
+  endpoint.use((_, res) => res.sendStatus(404));
+  const failed = () => console.warn("[OpenAI Integration] MCP-Socket nicht verfügbar.");
+  try {
+    listenOnSocket(endpoint, "/data/openai-mcp.sock").on("error", failed);
+  } catch { failed(); }
+  return start;
+}
+
+function mount(app: Express, c: Config, getClient: () => Client) {
   const tools = readTools(c);
   const approve = approvals(c, tools);
   const router = express.Router({ strict: true, caseSensitive: true });
