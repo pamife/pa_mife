@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Guild } from "discord.js";
+import { Guild, ChannelType, PermissionFlagsBits as P } from "discord.js";
 import { pluginDb as db } from "../services/pluginService";
 import { transcriptMessageText } from "../services/transcriptService";
 import { budget, Config, snowflake, ticketScope } from "./config";
@@ -41,6 +41,17 @@ async function messages(guild: Guild, c: Config, id: string, p: z.output<typeof 
   return { items, nextBefore: rows.length === p.limit ? rows.at(-1)?.id : null };
 }
 const historySchema = z.strictObject(history);
+
+function channelIds(g: Guild, c: Config) {
+  if (!c.allChannels) return c.channels;
+  const owner = g.members.cache.get(c.owner), bot = g.members.me;
+  if (!owner || !bot || g.id !== c.guildId) return [];
+  return [...g.channels.cache.values()].filter(ch =>
+    ch.id !== c.privateChannel && (!ch.isThread() || (ch.parentId !== c.privateChannel &&
+      !ch.archived && !ch.locked && ch.type !== ChannelType.PrivateThread)) &&
+    ch.permissionsFor(bot)?.has(P.ViewChannel) && ch.permissionsFor(owner)?.has(P.ViewChannel)
+  ).map(ch => ch.id).sort();
+}
 
 export function readTools(c: Config) {
   const t = new Map<string, Tool>();
@@ -102,41 +113,42 @@ export function readTools(c: Config) {
     }));
 
   if (reads.includes("messages")) {
-    t.set("channels", tool("Freigegebene Channels für Reports, Bugs, Feedback, Regeln und Staff-Richtlinien.", z.strictObject(page), async (g, p) => {
-      const items = c.channels.flatMap(id => {
+    t.set("channels", tool("Freigegebene Channels für Reports, Bugs, Feedback, Regeln und Staff-Richtlinien.", z.strictObject({ ...page, query }), async (g, p) => {
+      const items = channelIds(g, c).flatMap(id => {
         const ch = g.channels.cache.get(id);
-        return ch ? [{ id, name: clean(ch.name), reports: c.reports.includes(id), bugs: c.bugs.includes(id) }] : [];
+        return ch && (!p.query || ch.name.toLowerCase().includes(p.query.toLowerCase())) ? [{ id, name: clean(ch.name), reports: c.reports.includes(id), bugs: c.bugs.includes(id) }] : [];
       });
       return paged(items.slice(p.offset), p);
     }));
     t.set("channel_messages", tool("Nachrichten eines freigegebenen Channels. Suche pro Seite, mit nextBefore fortsetzen.",
       z.strictObject({ ...history, channelId: snowflake }), async (g, p) => {
-        if (!c.channels.includes(p.channelId)) throw new Error();
+        if (!channelIds(g, c).includes(p.channelId)) throw new Error();
         return messages(g, c, p.channelId, p);
       }));
   }
   if (reads.includes("rules")) t.set("server_rules", tool("Hinterlegte allgemeine Regeln und Kanalregeln für einen freigegebenen Channel.",
-    z.strictObject({ channelId: snowflake.optional() }), async (_, p) => {
-      if (p.channelId && !c.channels.includes(p.channelId)) throw new Error();
+    z.strictObject({ channelId: snowflake.optional() }), async (g, p) => {
+      if (p.channelId && !channelIds(g, c).includes(p.channelId)) throw new Error();
       const row = await db.geminiSettings.findUnique({ where: { guildId }, select: { rules: true, channelRules: true } });
       return { rules: clean(row?.rules || "", 2000), channelRules: clean(p.channelId && row ? JSON.parse(row.channelRules)[p.channelId] || "" : "", 1000) };
     }));
 
   if (reads.includes("events")) t.set("events", tool("Geplante Discord-Events in freigegebenen Channels oder externe Events.", z.strictObject({ ...page, query }), async (g, p) => {
+    const ids = channelIds(g, c);
     const events = await g.scheduledEvents.fetch({ cache: false });
     return paged([...events.values()].filter(e => e.scheduledStartAt && e.scheduledStartAt > new Date() &&
-      (!e.channelId || c.channels.includes(e.channelId)) && (!p.query || e.name.toLowerCase().includes(p.query.toLowerCase())))
+      (!e.channelId || ids.includes(e.channelId)) && (!p.query || e.name.toLowerCase().includes(p.query.toLowerCase())))
       .sort((a, b) => a.scheduledStartTimestamp! - b.scheduledStartTimestamp!)
       .slice(p.offset, p.offset + p.limit + 1).map(e => ({ name: clean(e.name), start: e.scheduledStartAt })), p);
   }));
   if (reads.includes("updates")) t.set("updates", tool("Changelog-Entwürfe oder geplante Nachrichten in freigegebenen Channels.",
-    z.strictObject({ ...page, source: z.enum(["drafts", "scheduled"]), query }), async (_, p) => {
+    z.strictObject({ ...page, source: z.enum(["drafts", "scheduled"]), query }), async (g, p) => {
       if (p.source === "drafts") {
         const rows = await db.guildChangelog.findMany({ where: { guildId, status: "draft", title: { contains: p.query } },
           select: { title: true, version: true, updatedAt: true }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], ...slice(p) });
         return paged(rows.map(r => ({ ...r, title: clean(r.title), version: clean(r.version) })), p);
       }
-      const rows = await db.scheduledCustomMessage.findMany({ where: { guildId, status: "pending", channelId: { in: c.channels }, name: { contains: p.query } },
+      const rows = await db.scheduledCustomMessage.findMany({ where: { guildId, status: "pending", channelId: { in: channelIds(g, c) }, name: { contains: p.query } },
         select: { name: true, scheduledAt: true }, orderBy: [{ scheduledAt: "asc" }, { id: "asc" }], ...slice(p) });
       return paged(rows.map(r => ({ ...r, name: clean(r.name) })), p);
     }));

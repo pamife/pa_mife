@@ -60,7 +60,8 @@ export function oauth(router: Router, c: Config) {
   for (const scope of c.enabled.length ? [read, request, read + " " + request] : [read]) {
     const writes = scope.includes(request);
     grants.set(scope, hash(JSON.stringify([issuer, client, guildId, c.owner, scope, c.reads, c.channels, c.panels,
-      c.questions, writes ? c.enabled : [], writes ? c.send : [], writes ? c.announce : [], c.ai?.model, process.env.OPENAI_GRANT_VERSION])));
+      c.questions, writes ? c.enabled : [], writes ? c.send : [], writes ? c.announce : [], c.ai?.model, process.env.OPENAI_GRANT_VERSION,
+      ...(c.allChannels ? ["all-channels", c.privateChannel] : [])])));
   }
   const bindings = [...grants.values()];
   const metadata = "/.well-known/oauth-protected-resource";
@@ -115,6 +116,7 @@ export function oauth(router: Router, c: Config) {
       res.send('<!doctype html><meta charset="utf-8"><title>OpenAI Integration</title><h1>OpenAI Integration</h1>' +
         '<p>ChatGPT für Server ' + guildId + ' verbinden? Nur fortfahren, wenn du diese Verbindung selbst gestartet hast.</p>' +
         '<p>Bis zu 30 Tage Zugriff. Die bisherige Verbindung wird ersetzt.</p>' +
+        (c.allChannels ? '<p>Alle zugänglichen Serverkanäle, auch private und zukünftige Kanäle. Geschützte Bereiche bleiben ausgenommen.</p>' : '') +
         '<p>Lesen und an ChatGPT übertragen – ' + c.reads.join(", ") + '</p><p>Einzeln per Discord-DM zu bestätigen – ' +
         (flow.scope.includes(request) ? c.enabled.join(", ") : "keine Aktionen") + '</p>' + (c.ai ? '<p>Management-Analyse über die OpenAI API aktiviert.</p>' : '') +
         '<form method="post" action="/oauth/consent"><input type="hidden" name="csrf" value="' + csrf +

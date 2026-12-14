@@ -20,20 +20,21 @@ export function readConfig(env: Record<string, string | undefined>) {
   const reads = list("SOURCES", z.enum(sources), "status,management");
   const alerts = list("ALERTS", z.enum(rules));
   const channels = list("CHANNELS", snowflake);
+  const allChannels = env.OPENAI_ALL_CHANNELS === "true";
   const reports = list("REPORT_CHANNELS", snowflake);
   const bugs = list("BUG_CHANNELS", snowflake);
   const privateChannel = env.OPENAI_ALERT_CHANNEL ? snowflake.parse(env.OPENAI_ALERT_CHANNEL) : undefined;
   const send = list("SEND_CHANNELS", snowflake);
   const announce = list("ANNOUNCEMENT_CHANNELS", snowflake);
-  if ([...reports, ...bugs].some(id => !channels.includes(id)) ||
-      (privateChannel && [...channels, ...send, ...announce].includes(privateChannel))) throw new Error("Invalid channel configuration");
+  if ((!allChannels && [...reports, ...bugs].some(id => !channels.includes(id))) ||
+      (privateChannel && [...channels, ...send, ...announce, ...reports, ...bugs].includes(privateChannel))) throw new Error("Invalid channel configuration");
   const ai = env.OPENAI_API_ENABLED === "true" ? {
     model: z.string().regex(/^[\w.-]{1,100}$/).parse(env.OPENAI_MODEL),
     key: z.string().min(20).parse(env.OPENAI_API_KEY),
   } : undefined;
   return {
     guildId: snowflake.parse(env.OPENAI_GUILD_ID), owner: snowflake.parse(env.ALLOWED_USER_ID),
-    origin, enabled, reads, alerts, channels, reports, bugs, privateChannel, send, announce, ai,
+    origin, enabled, reads, alerts, channels, allChannels, reports, bugs, privateChannel, send, announce, ai,
     panels: list("TICKET_PANELS", z.string().uuid()),
     questions: list("APPLICATION_QUESTIONS", z.string().uuid()),
     rate: number("RPM", 40, 5, 120),
@@ -52,6 +53,7 @@ export const config = (() => {
 })();
 
 export function ticketScope(c: Config) {
+  if (c.allChannels) return { guildId: c.guildId, channelId: { not: c.privateChannel } };
   return { guildId: c.guildId, OR: [{ channelId: { in: c.channels } }, { panelId: { in: c.panels } }] };
 }
 

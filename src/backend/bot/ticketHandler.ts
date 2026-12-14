@@ -134,7 +134,7 @@ export function setupTicketInteractions(client: Client) {
         (message.member.roles as any).cache.some((r: Role) => allSupportRoles.includes(r.id));
 
       const trackWait = openAI?.guildId === ticket.guildId && openAI.alerts.includes("tickets") &&
-        (openAI.channels.includes(ticket.channelId) || openAI.panels.includes(ticket.panelId || ""));
+        (openAI.allChannels || openAI.channels.includes(ticket.channelId) || openAI.panels.includes(ticket.panelId || ""));
       if (isStaff || message.author.id !== ticket.userId) {
         const counts: Record<string, number> = JSON.parse(ticket.staffMessageCounts || "{}");
         const current = counts[message.author.id] || 0;

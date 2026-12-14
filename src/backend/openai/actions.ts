@@ -69,9 +69,10 @@ export function approvals(c: Config, tools: Map<string, Tool>) {
   }));
   for (const action of ["send_message", "announce"] as const) {
     const ids = action === "announce" ? c.announce : c.send;
-    if (!ids.length) continue;
-    register(action, (action === "announce" ? "Ankündigung veröffentlichen" : "Nachricht senden") + " in " + ids.join(", ") + ".", destination, async (g, args) => {
-      if (!ids.includes(args.channelId)) throw new Error();
+    const all = c.allChannels && action === "send_message";
+    if (!all && !ids.length) continue;
+    register(action, (action === "announce" ? "Ankündigung veröffentlichen" : "Nachricht senden") + " in " + (all ? "zugänglichen Serverkanälen" : ids.join(", ")) + ".", destination, async (g, args) => {
+      if (!all && !ids.includes(args.channelId)) throw new Error();
       await channel(g, c, args.channelId, "write");
       return { target: "<#" + args.channelId + ">", execute: async guild => (await channel(guild, c, args.channelId, "write")).send(payload(args.text)) };
     });

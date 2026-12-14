@@ -26,22 +26,25 @@ export async function server(client: Client, c: Config, force = false) {
   return { guild, owner };
 }
 
-export async function channel(guild: Guild, c: Config, id: string, purpose: "read" | "write" | "ticket-read" | "ticket-write" | "alert") {
+export async function channel(guild: Guild, c: Config, channelId: string, purpose: "read" | "write" | "ticket-read" | "ticket-write" | "alert") {
   const ticket = purpose.startsWith("ticket");
-  if (guild.id !== c.guildId || (!ticket && (
+  const ch = await guild.channels.fetch(channelId, { force: true });
+  if (!ch || ch.guildId !== c.guildId || guild.id !== c.guildId || !ch.isTextBased()) throw new Error();
+  const id = ch.isThread() ? ch.parentId : channelId;
+  if (!id || (purpose !== "alert" && (channelId === c.privateChannel || id === c.privateChannel))) throw new Error();
+  if (ch.isThread() && (ch.archived || ch.locked || ch.type === ChannelType.PrivateThread)) throw new Error();
+  if (!ticket && (
     await db.ticket.findUnique({ where: { channelId: id }, select: { id: true } }) ||
     await db.application.findFirst({ where: { guildId: guild.id, OR: [{ channelId: id }, { reviewChannelId: id }] }, select: { id: true } }) ||
     await db.appForm.findFirst({ where: { guildId: guild.id, OR: [{ reviewChannelId: id }, { targetChannelId: id }] }, select: { id: true } }) ||
     await db.appSettings.findFirst({ where: { guildId: guild.id, logChannelId: id }, select: { id: true } }) ||
     await db.ticketSetting.findFirst({ where: { guildId: guild.id, logChannelId: id }, select: { id: true } }) ||
     await db.moderationSettings.findFirst({ where: { guildId: guild.id, logChannelId: id }, select: { guildId: true } })
-  ))) throw new Error();
-  const ch = await guild.channels.fetch(id, { force: true });
+  )) throw new Error();
   const owner = await guild.members.fetch(c.owner);
   const bot = guild.members.me;
-  if (!ch || ch.guildId !== c.guildId || (ch.type !== ChannelType.GuildText && ch.type !== ChannelType.GuildAnnouncement) ||
-      !bot || !ch.permissionsFor(bot).has([P.ViewChannel, purpose.endsWith("read") ? P.ReadMessageHistory : P.SendMessages]) ||
-      !ch.permissionsFor(owner).has([P.ViewChannel, purpose.endsWith("read") ? P.ReadMessageHistory : P.SendMessages])) throw new Error();
+  const required = [P.ViewChannel, purpose.endsWith("read") ? P.ReadMessageHistory : ch.isThread() ? P.SendMessagesInThreads : P.SendMessages];
+  if (!bot || !ch.permissionsFor(bot)?.has(required) || !ch.permissionsFor(owner)?.has(required)) throw new Error();
   if (purpose === "alert" && (ch.type !== ChannelType.GuildText ||
       !ch.permissionOverwrites.cache.get(guild.id)?.deny.has(P.ViewChannel))) throw new Error();
   return ch;
