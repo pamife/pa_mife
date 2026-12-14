@@ -27,7 +27,7 @@ async function run() {
     OPENAI_ACTIONS: "create_item,update_item,send_message", OPENAI_SOURCES: "status,tickets,applications,management,messages,staff,moderation,updates,rules" })!;
   writeFileSync(join(dir, "test.db"), "");
   execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "db", "push", "--skip-generate"]);
-  const { install } = await import("../src/backend/openai/mcp");
+  const { install, funnelEndpoint } = await import("../src/backend/openai/mcp");
   const { pluginDb: db } = await import("../src/backend/services/pluginService");
   const { alerts } = await import("../src/backend/openai/alerts");
   const { readTools } = await import("../src/backend/openai/tools");
@@ -55,6 +55,21 @@ async function run() {
     members: { me: {}, fetch: async () => ({ permissions: { has: () => true } }) } };
   client.guilds.cache.set(guildId, guild);
   const app = express();
+  const funnel = funnelEndpoint(c, () => client).endpoint.listen(0, "127.0.0.1");
+  await once(funnel, "listening");
+  try {
+    const addr = funnel.address();
+    assert(addr && typeof addr !== "string");
+    const proxy = axios.create({ baseURL: "http://127.0.0.1:" + addr.port, proxy: false, validateStatus: () => true,
+      headers: { Host: "localhost", "X-Forwarded-Host": new URL(origin).host, "X-Forwarded-Proto": "https" } });
+    const discovery = "/.well-known/oauth-authorization-server";
+    assert.equal((await proxy.get(discovery)).data.issuer, origin);
+    assert.equal((await proxy.get(discovery, { headers: { "X-Forwarded-Host": "invalid.example" } })).status, 404);
+    assert.equal((await proxy.get(discovery, { headers: { "X-Forwarded-Proto": "http" } })).status, 403);
+    assert.equal((await proxy.post("/mcp", {})).status, 401);
+    assert.equal((await proxy.get("/api/health")).status, 404);
+    assert.equal((await proxy.get("/socket.io/")).status, 404);
+  } finally { funnel.close(); }
   install(app, { ...c, alerts: [], rate: 30 }, () => client as Client)();
   app.get("/api/health", (_, res) => res.send("local only"));
   const http = app.listen(0, "127.0.0.1");

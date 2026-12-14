@@ -29,11 +29,22 @@ function listenOnSocket(app: Express, path: string) {
   return app.listen(path);
 }
 
-export function install(app: Express, c: Config, getClient: () => Client) {
-  if (!c.origin || process.env.OPENAI_MCP_UNIX !== "true") return mount(app, c, getClient);
+export function funnelEndpoint(c: Config, getClient: () => Client) {
   const endpoint = express().disable("x-powered-by");
+  // Tailscale's Unix proxy rewrites Host to localhost. Only trust it on this private socket.
+  const host = new URL(c.origin).host;
+  endpoint.use((req, res, next) => {
+    if (req.get("host") === "localhost" && req.get("x-forwarded-host") === host) req.headers.host = host;
+    next();
+  });
   const start = mount(endpoint, c, getClient);
   endpoint.use((_, res) => res.sendStatus(404));
+  return { endpoint, start };
+}
+
+export function install(app: Express, c: Config, getClient: () => Client) {
+  if (!c.origin || process.env.OPENAI_MCP_UNIX !== "true") return mount(app, c, getClient);
+  const { endpoint, start } = funnelEndpoint(c, getClient);
   const failed = () => console.warn("[OpenAI Integration] MCP-Socket nicht verfügbar.");
   try {
     listenOnSocket(endpoint, "/data/openai-mcp.sock").on("error", failed);
