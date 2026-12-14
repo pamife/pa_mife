@@ -3,6 +3,7 @@ import { serializeModeration } from "../services/moderationService";
 import { processAutoModMessage } from "./autoModHandler";
 import { handleCountingMessage } from "./countingHandler";
 import { handleLevelingMessage } from "./levelingHandler";
+import { inspectMessage } from "../openai/alerts";
 
 export async function handleGuildMessage(message: Message) {
   // Application DMs have their own message listener.
@@ -15,6 +16,7 @@ export async function handleGuildMessage(message: Message) {
       return false;
     });
     if (deleted) return;
+    inspectMessage?.(message);
 
     // Start Counting/Leveling in gateway order without holding up the channel for their Discord feedback.
     downstream = Promise.all([handleCountingMessage(message), handleLevelingMessage(message)]);

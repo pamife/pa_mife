@@ -48,6 +48,7 @@ import { TicketTypeConfig, TicketPanelComponentItem } from "../types/ticketCompo
 import { countingCommand } from "./countingHandler";
 import { levelingCommands } from "./levelingHandler";
 import { moderationCommands } from "./moderationHandler";
+import { config as openAI } from "../openai/config";
 
 // Register Slash Commands globally for bot
 export async function registerSlashCommands(client: Client) {
@@ -132,6 +133,8 @@ export function setupTicketInteractions(client: Client) {
         ("roles" in message.member) &&
         (message.member.roles as any).cache.some((r: Role) => allSupportRoles.includes(r.id));
 
+      const trackWait = openAI?.guildId === ticket.guildId && openAI.alerts.includes("tickets") &&
+        (openAI.channels.includes(ticket.channelId) || openAI.panels.includes(ticket.panelId || ""));
       if (isStaff || message.author.id !== ticket.userId) {
         const counts: Record<string, number> = JSON.parse(ticket.staffMessageCounts || "{}");
         const current = counts[message.author.id] || 0;
@@ -139,7 +142,10 @@ export function setupTicketInteractions(client: Client) {
 
         await updateTicketStatus(ticket.id, undefined, {
           staffMessageCounts: JSON.stringify(counts),
+          waitingSince: null,
         });
+      } else if (trackWait && !ticket.waitingSince) {
+        await updateTicketStatus(ticket.id, undefined, { waitingSince: message.createdAt });
       }
     } catch (e) {
       console.error("[TicketHandler] Message counter error:", e);
@@ -1184,7 +1190,7 @@ async function handleTicketReopen(interaction: ButtonInteraction | ChatInputComm
 }
 
 export async function reopenTicket(
-  ticket: NonNullable<Awaited<ReturnType<typeof getTicketById>>>,
+  ticket: NonNullable<Awaited<ReturnType<typeof getTicketByChannelId>>>,
   channel: TextChannel,
   actor: { id: string; tag: string }
 ) {

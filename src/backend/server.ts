@@ -36,6 +36,8 @@ import serverCloneRoutes from "./routes/serverClone";
 import memberRoutes from "./routes/members";
 import backupRoutes from "./routes/backups";
 import { getAllowedOrigins } from "./config/runtime";
+import { config as openAI } from "./openai/config";
+import { install } from "./openai/mcp";
 
 const app = express();
 const server = http.createServer(app);
@@ -43,6 +45,7 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 3001;
 
 const allowedOrigins = getAllowedOrigins();
+const startOpenAI = openAI && install(app, openAI, () => discordClient);
 
 app.use(
   cors({
@@ -149,5 +152,6 @@ server.listen(Number(PORT), HOST, async () => {
   console.log(`[GuildPilot Backend] Running securely on http://${HOST}:${PORT}`);
   initHourlyRestartScheduler();
   await initDiscordBot();
+  startOpenAI?.();
 });
 

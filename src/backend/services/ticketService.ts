@@ -284,6 +284,7 @@ export async function createTicketRecord(data: {
   const ticket = await prisma.ticket.create({
     data: {
       ticketNumber: number,
+      waitingSince: new Date(),
       guildId: data.guildId,
       panelId: data.panelId || null,
       channelId: data.channelId,
@@ -389,6 +390,7 @@ export async function updateTicketStatus(
     transcriptUrl?: string;
     closeReason?: string;
     staffMessageCounts?: string;
+    waitingSince?: Date | null;
     closedTimestamp?: Date;
     categoryId?: string | null;
   }
@@ -404,11 +406,14 @@ export async function updateTicketStatus(
     if (meta.transcriptUrl !== undefined) data.transcriptUrl = meta.transcriptUrl;
     if (meta.closeReason !== undefined) data.closeReason = meta.closeReason;
     if (meta.staffMessageCounts !== undefined) data.staffMessageCounts = meta.staffMessageCounts;
+    if (meta.waitingSince !== undefined) data.waitingSince = meta.waitingSince;
     if (meta.closedTimestamp !== undefined) data.closedTimestamp = meta.closedTimestamp;
     if (meta.categoryId !== undefined) data.categoryId = meta.categoryId;
     if (status === "CLOSED" && !data.closedAt) data.closedAt = new Date();
   }
 
+  if (status === "OPEN") data.waitingSince = new Date();
+  if (status === "CLOSED") data.waitingSince = null;
   if (status === "CLAIMED" && meta) {
     data.claimedByUserId = meta.claimedByUserId;
     data.claimedByTag = meta.claimedByTag;

@@ -393,6 +393,10 @@ npm run build
 
 Verwendete offizielle API-Dokumentation: [Discord-Mitglieder, Timeouts und Bans](https://docs.discord.com/developers/resources/guild), [Nachrichten, Pagination und Bulk Delete](https://docs.discord.com/developers/resources/message), [Kanal-Slowmode](https://docs.discord.com/developers/resources/channel), [Components V2](https://docs.discord.com/developers/components/overview), [Gemini Structured Output](https://ai.google.dev/gemini-api/docs/structured-output), [Google GenAI HTTP-Timeouts und Retries](https://googleapis.github.io/js-genai/release_docs/interfaces/types.HttpOptions.html).
 
+## OpenAI Integration
+
+Die optionale [OpenAI Integration](docs/openai-integration.md) verbindet ChatGPT per OAuth und MCP mit dem bestehenden Bot. Sie ist standardmäßig deaktiviert. Die Anleitung beschreibt den HTTPS-Tunnel, Workspace-Rechte, Discord-Freigaben, Benachrichtigungen und die optionale OpenAI API.
+
 ## Giveaways
 
 Der [Giveaways-Leitfaden](docs/giveaways.md) beschreibt die Aktivierung, private Gewinnerfreigabe, Preisabholung und das Deployment.

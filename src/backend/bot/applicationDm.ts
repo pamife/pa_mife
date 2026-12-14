@@ -12,6 +12,7 @@ import {
   splitApplicationText, unknownDiscordMessage,
 } from "../services/applicationReview";
 import { checkUserCanApply, createApplicationSubmission, getAppFormById } from "../services/applicationService";
+import { applicationSubmitted } from "../openai/alerts";
 
 type Answers = Record<number, { messageId: string; text: string; attachmentUrls?: string[] }[]>;
 type Form = NonNullable<Awaited<ReturnType<typeof getAppFormById>>>;
@@ -287,6 +288,7 @@ async function changeDraft(interaction: ButtonInteraction, action: string, id: s
   const q = questions[draft.step];
   if (action === "submit" && !q) {
     const app = await submitDraft(draft, form, member);
+    applicationSubmitted?.(app.guildId, app.appNumber);
     void deliverApplicationSubmission(app.id, member.guild).catch(error => console.error("[Applications] Submission delivery failed", error));
     await showSubmitted(interaction, app.appNumber);
     return;

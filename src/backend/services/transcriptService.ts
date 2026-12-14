@@ -4,7 +4,7 @@ import { TextChannel, Collection, ComponentType, Message, MessageFlags } from "d
 
 const TRANSCRIPTS_DIR = path.join(process.cwd(), "transcripts");
 
-function transcriptMessageText(message: Message) {
+export function transcriptMessageText(message: Message) {
   if (!message.flags.has(MessageFlags.IsComponentsV2)) return message.content;
   return message.components.flatMap(component => {
     const children = component.type === ComponentType.Container ? component.components : [component];

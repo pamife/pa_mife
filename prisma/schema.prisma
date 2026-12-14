@@ -162,6 +162,36 @@ model AuditLog {
   action    String
   details   String
   timestamp DateTime @default(now())
+
+  @@index([guildId, action, timestamp])
+}
+
+model ManagementItem {
+  id        String    @id @default(uuid())
+  guildId   String
+  kind      String
+  title     String
+  detail    String    @default("")
+  priority  String    @default("normal")
+  status    String    @default("open")
+  dueAt     DateTime?
+  revision  Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([guildId, status, dueAt])
+  @@index([guildId, updatedAt])
+}
+
+// One owner connection per guild. Only hashes of bearer credentials are stored.
+model OpenAIGrant {
+  guildId     String   @id
+  binding     String
+  accessHash  String
+  accessUntil DateTime
+  familyHash  String
+  refreshHash String
+  expiresAt   DateTime
 }
 
 model ServerBackup {
@@ -252,6 +282,7 @@ model Ticket {
   closedByTag        String?
   closeReason        String?
   staffMessageCounts String?      @default("{}") // JSON object of staffUserId -> message count
+  waitingSince       DateTime?
   applicationId      String?
   applicationRoles   String?
   openTimestamp      DateTime     @default(now())
