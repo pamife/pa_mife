@@ -5,7 +5,7 @@ import { EventEmitter, once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChannelType, Client, Events } from "discord.js";
+import { ChannelType, Client, ComponentType, Events, MessageFlags } from "discord.js";
 import express from "express";
 import axios from "axios";
 import { readConfig } from "../src/backend/openai/config";
@@ -232,10 +232,19 @@ async function run() {
     assert.equal(await db.auditLog.count({ where: { action: "OPENAI_EXECUTED" } }), 3);
     const ai = readTools({ ...c, ai: { key: "fake", model: "test" } }).get("analyze_management")!;
     assert.deepEqual(await ai.run(guild as any, {}), { analysis: "Analyse" });
+    const alertText = (index: number, silent = true) => {
+      const payload = sent[index];
+      assert.equal(payload.content, undefined);
+      assert.deepEqual(payload.allowedMentions, { parse: [] });
+      assert.deepEqual(payload.flags, silent ? [MessageFlags.IsComponentsV2, MessageFlags.SuppressNotifications] : MessageFlags.IsComponentsV2);
+      const [card] = payload.components.map((component: any) => component.toJSON());
+      assert.equal(card.type, ComponentType.Container);
+      return card.components.map((component: { content: string }) => component.content).join("\n");
+    };
     await alerts(client, c).check();
     await alerts(client, c).check();
     assert.equal(sent.length, 5);
-    assert.match(sent[4].content, /Aufgaben/);
+    assert.match(alertText(4), /Handlungsbedarf.*\n.*Aufgaben/);
     await assert.rejects(() => channel(guild as any, c, channelId, "alert"));
     hidden = true;
     assert.equal(await channel(guild as any, c, channelId, "alert"), ch);
@@ -246,13 +255,36 @@ async function run() {
     assert.equal(sent.length, 5);
     await Promise.all([monitor.message(report as any), monitor.message(report as any)]);
     assert.equal(sent.length, 6);
-    assert(!sent[5].content.includes("private"));
+    assert(!alertText(5, false).includes("private"));
     await db.ticket.create({ data: { guildId, ticketNumber: 2, channelId, userId: owner, userTag: "hidden", waitingSince: new Date(0) } });
     await db.application.updateMany({ where: { guildId }, data: { submittedAt: new Date(0) } });
     await monitor.check();
+    assert.equal(sent.length, 7);
+    assert.match(alertText(6), /#2/);
+    assert.match(alertText(6), /Bewerbungen.*#1/);
+
+    // An unchanged backlog stays quiet after a restart, even after the old cooldown.
+    await db.auditLog.updateMany({ where: { guildId, action: { startsWith: "OPENAI_ALERT_" } }, data: { timestamp: new Date(0) } });
+    const restarted = alerts(client, c);
+    await Promise.all([restarted.check(), restarted.check()]);
+    assert.equal(sent.length, 7);
+
+    // Replacing an application with another of the same age and count still alerts.
+    await db.application.updateMany({ where: { guildId }, data: { status: "ACCEPTED" } });
+    await db.application.create({ data: { userId: owner, userTag: "hidden", guildId, appNumber: 3, submittedAt: new Date(0) } });
+    await restarted.check();
     assert.equal(sent.length, 8);
-    assert.match(sent[6].content, /#2/);
-    assert.match(sent[7].content, /Bewerbungen/);
+    assert.match(alertText(7), /Bewerbungen.*#3/);
+    assert(!alertText(7).includes("#2"));
+
+    // Resolving a ticket is silent, and a later wait on that ticket alerts again.
+    await db.ticket.update({ where: { channelId }, data: { waitingSince: null, staffMessageCounts: JSON.stringify({ [owner]: 1 }) } });
+    await restarted.check();
+    assert.equal(sent.length, 8);
+    await db.ticket.update({ where: { channelId }, data: { waitingSince: new Date(1) } });
+    await Promise.all([restarted.check(), restarted.check()]);
+    assert.equal(sent.length, 9);
+    assert.match(alertText(8), /#2/);
     let status = 200;
     for (let i = 0; i < 31 && status === 200; i++) status = (await rpc("tools/call", { name: "server_status" })).status;
     assert.equal(status, 429);
