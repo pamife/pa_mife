@@ -13,6 +13,7 @@ import { setupAutoReactInteractions } from "./autoReactHandler";
 import { createAutoLeaveBackup } from "../services/backupService";
 import { backfillApplicationReviewAccents } from "../services/applicationReview";
 import { setupGiveaways } from "./giveawayHandler";
+import { setupPunishmentCases } from "./punishmentCaseHandler";
 
 export let hasMessageContentIntent = true;
 
@@ -46,6 +47,7 @@ function registerClientEvents(client: Client) {
   setupModerationInteractions(client);
   setupGuildMessageHandler(client);
   setupGiveaways(client);
+  setupPunishmentCases(client);
 
   client.once(Events.ClientReady, (c) => {
     void registerSlashCommands(c);

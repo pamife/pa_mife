@@ -1041,3 +1041,78 @@ model GiveawayJob {
   @@index([doneAt, runAt])
   @@index([giveawayId, doneAt])
 }
+
+model PunishmentForumCase {
+  id            String   @id @default(cuid())
+  guildId       String
+  sourceId      String
+  punishmentId  String
+  forumId       String
+  threadId      String?  @unique
+  starterId     String?
+  player        String?
+  playerKey     String?
+  kind          String
+  state         String   @default("{}")
+  sourceMessage String?
+  replacementId String?
+  authoritative DateTime?
+  sync          String   @default("pending")
+  error         String?
+  revision      Int      @default(0)
+  sending       Boolean  @default(false)
+  restoreArchive Boolean @default(false)
+  lookedUp      Boolean  @default(false)
+  attempts      Int      @default(0)
+  nextRun       DateTime?
+  syncedAt      DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  events        PunishmentSourceEvent[]
+
+  @@unique([guildId, sourceId, punishmentId])
+  @@index([guildId, sourceId, sync, nextRun])
+  @@index([guildId, sourceId, playerKey])
+  @@index([guildId, sourceId, replacementId])
+}
+
+model PunishmentSourceEvent {
+  id           String   @id @default(cuid())
+  caseId       String
+  case         PunishmentForumCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  fingerprint  String
+  sourceMessage String
+  slot         Int
+  revision     DateTime
+  eventAt      DateTime
+  payload      String
+  historyId    String?
+  writtenRevision DateTime?
+  sending      Boolean @default(false)
+  receipts     PunishmentSourceReceipt[]
+
+  @@index([caseId, fingerprint])
+  @@index([caseId, eventAt])
+}
+
+model PunishmentSourceReceipt {
+  guildId       String
+  sourceId      String
+  sourceMessage String
+  slot          Int
+  eventId       String
+  event         PunishmentSourceEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([guildId, sourceId, sourceMessage, slot])
+}
+
+model PunishmentCaseImport {
+  scope     String   @id
+  phase     String
+  entries   String   @default("[]")
+  cursor    Int      @default(0)
+  accepted  Int      @default(0)
+  duplicates Int     @default(0)
+  failures  Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
