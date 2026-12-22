@@ -14,16 +14,19 @@ import {
   InteractionContextType,
   Message,
   MessageFlags,
+  PartialMessage,
   PermissionFlagsBits,
   RESTJSONErrorCodes,
   SlashCommandBuilder,
 } from "discord.js";
 import {
   getCountingStats,
+  processCountingEdit,
   processCountingMessage,
   resetCountingRun,
   setCountingChannel,
 } from "../services/countingService";
+import { serializeModeration } from "../services/moderationService";
 import { broadcastGuildEvent } from "../socket/socketManager";
 
 export const countingCommand = new SlashCommandBuilder()
@@ -156,7 +159,24 @@ export function setupCountingInteractions(client: Client) {
   });
 }
 
-export async function handleCountingMessage(message: Message) {
+export async function handleCountingEdit(message: Message | PartialMessage) {
+  const { guildId, channelId, id, channel } = message;
+  if (!guildId || channel.type !== ChannelType.GuildText) return;
+
+  try {
+    const reset = await serializeModeration(`channel:${channelId}`, () => processCountingEdit(guildId, id));
+    if (!reset) return;
+    notifyCountingChanged(guildId);
+    await channel.send({
+      flags: MessageFlags.IsComponentsV2,
+      components: [card("✏️ A confirmed count was edited. The run ended. Start again at **1**.")],
+    });
+  } catch (error) {
+    console.error("[Relay Count] Failed to handle edited count:", error);
+  }
+}
+
+export async function handleCountingMessage(message: Message, content: string) {
   if (!message.guildId || message.channel.type !== ChannelType.GuildText ||
     message.author.bot || message.webhookId || message.system) return;
 
@@ -166,7 +186,7 @@ export async function handleCountingMessage(message: Message) {
       channelId: message.channelId,
       messageId: message.id,
       playerId: message.author.id,
-      content: message.content,
+      content,
     });
     if (!result) return;
     notifyCountingChanged(message.guildId);

@@ -15,10 +15,12 @@ model CountingGame {
   lastPlayerId  String?
   recentPlayers String @default("[]")
   saveStatus    String @default("available")
+  runId         String?
 }
 
 model CountingMessage {
   messageId String @id
+  runId     String?
 }
 
 model LevelingSettings {

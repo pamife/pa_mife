@@ -15,18 +15,18 @@ async function exercise(phase: string) {
   if (phase === "before-restart") {
     const prisma = new PrismaClient();
     try {
-      const migration = readFileSync(
-        join(__dirname, "../prisma/migrations/20261114000000_relay_count/migration.sql"), "utf8",
-      );
-      for (const statement of migration.split(";").map((part) => part.trim()).filter(Boolean)) {
-        await prisma.$executeRawUnsafe(statement);
+      for (const name of ["20261114000000_relay_count", "20261222000000_counting_edit_reset"]) {
+        const migration = readFileSync(join(__dirname, "../prisma/migrations", name, "migration.sql"), "utf8");
+        for (const statement of migration.split(";").map((part) => part.trim()).filter(Boolean)) {
+          await prisma.$executeRawUnsafe(statement);
+        }
       }
     } finally {
       await prisma.$disconnect();
     }
   }
 
-  const { getCountingStats, processCountingMessage, resetCountingRun, setCountingChannel } =
+  const { getCountingStats, processCountingEdit, processCountingMessage, resetCountingRun, setCountingChannel } =
     await import("../src/backend/services/countingService");
   const guildId = "guild";
   const post = (messageId: string, playerId: string, content: string, channelId = "counting") =>
@@ -53,8 +53,29 @@ async function exercise(phase: string) {
     await setCountingChannel(guildId, "new-channel");
     assert.equal(await post("old-channel", "g", "8"), null);
     assert.equal((await getCountingStats("other-guild")).channelId, null);
+    await setCountingChannel("edit-guild", "edit-channel");
+    for (let number = 1; number <= 5; number++) {
+      await processCountingMessage({
+        guildId: "edit-guild", channelId: "edit-channel", messageId: `edit-${number}`,
+        playerId: `player-${number}`, content: String(number),
+      });
+    }
     return;
   }
+
+  assert.equal((await getCountingStats("edit-guild")).saveStatus, "charged");
+  assert.equal(await processCountingEdit(guildId, "edit-1"), false);
+  assert.equal(await processCountingEdit(guildId, "double"), false);
+  assert.equal(await processCountingEdit("edit-guild", "edit-1"), true);
+  assert.deepEqual(await getCountingStats("edit-guild"), {
+    channelId: "edit-channel", nextNumber: "1", record: "5", saveStatus: "available", relayProgress: 0,
+  });
+  await processCountingMessage({
+    guildId: "edit-guild", channelId: "edit-channel", messageId: "fresh-1", playerId: "player-1", content: "1",
+  });
+  assert.equal(await processCountingEdit("edit-guild", "edit-1"), false);
+  assert.equal(await processCountingEdit("edit-guild", "edit-5"), false);
+  assert.equal((await getCountingStats("edit-guild")).nextNumber, "2");
 
   assert.deepEqual(await getCountingStats(guildId), {
     channelId: "new-channel", nextNumber: "8", record: "7", saveStatus: "charged", relayProgress: 5,

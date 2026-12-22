@@ -7,6 +7,7 @@ const initialRun = {
   lastPlayerId: null,
   recentPlayers: "[]",
   saveStatus: "available",
+  runId: null,
 };
 
 // SQLite has one writer. Queue game mutations in arrival order, including setup and manual resets.
@@ -56,6 +57,19 @@ export function resetCountingRun(guildId: string) {
   });
 }
 
+export function processCountingEdit(guildId: string, messageId: string) {
+  return enqueue(() => prisma.$transaction(async (tx) => {
+    const receipt = await tx.countingMessage.findUnique({ where: { messageId } });
+    if (!receipt?.runId) return false;
+
+    const { count } = await tx.countingGame.updateMany({
+      where: { guildId, runId: receipt.runId },
+      data: initialRun,
+    });
+    return count > 0;
+  }));
+}
+
 export function processCountingMessage(message: {
   guildId: string;
   channelId: string;
@@ -75,9 +89,8 @@ export function processCountingMessage(message: {
 
     const receipt = { messageId: message.messageId };
     if (await tx.countingMessage.findUnique({ where: receipt })) return null;
-    await tx.countingMessage.create({ data: receipt });
-
     if (number !== game.nextNumber || message.playerId === game.lastPlayerId) {
+      await tx.countingMessage.create({ data: receipt });
       if (game.saveStatus === "charged") {
         await tx.countingGame.update({ where, data: { saveStatus: "used" } });
         return { outcome: "saved", nextNumber: game.nextNumber } as const;
@@ -91,9 +104,12 @@ export function processCountingMessage(message: {
     const earned = game.saveStatus === "available" && relayProgress(recentPlayers) === 5;
     const current = BigInt(number);
     const nextNumber = (current + 1n).toString();
+    const runId = game.runId ?? message.messageId;
+    await tx.countingMessage.create({ data: { ...receipt, runId } });
     await tx.countingGame.update({
       where,
       data: {
+        runId,
         nextNumber,
         record: current > BigInt(game.record) ? number : game.record,
         lastPlayerId: message.playerId,

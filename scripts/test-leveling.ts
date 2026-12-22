@@ -22,7 +22,7 @@ const now = Date.UTC(2026, 10, 14);
 async function exercise(phase: string) {
   const { awardChatXp, getLevelingConfig, getLevelingMember, saveLevelingConfig, setMemberXp,
     prestigeMember, getRank, getLeaderboard, desiredRewardIds } = await import("../src/backend/services/levelingService");
-  const { getCountingStats, processCountingMessage, setCountingChannel } = await import("../src/backend/services/countingService");
+  const { getCountingStats, processCountingEdit } = await import("../src/backend/services/countingService");
   const post = (messageId: string, seconds = 0, channelId = chat, parentId?: string, server = guildId) =>
     awardChatXp({ guildId: server, userId, messageId, channelId, parentId, timestamp: new Date(now + seconds * 1000) });
 
@@ -35,16 +35,20 @@ async function exercise(phase: string) {
           await prisma.$executeRawUnsafe(query);
         }
       }
+      await prisma.$executeRaw`
+        INSERT INTO "CountingGame" ("guildId", "channelId", "nextNumber", "record", "lastPlayerId", "recentPlayers")
+        VALUES (${guildId}, ${relay}, '2', '1', ${userId}, ${JSON.stringify([userId])})
+      `;
+      await prisma.$executeRaw`INSERT INTO "CountingMessage" ("messageId") VALUES ('count-1')`;
     } finally {
       await prisma.$disconnect();
     }
-    await setCountingChannel(guildId, relay);
-    assert.equal((await processCountingMessage({ guildId, channelId: relay, messageId: "count-1", playerId: userId, content: "1" }))?.outcome, "valid");
     return;
   }
 
   if (phase === "award") {
     assert.equal((await getCountingStats(guildId)).nextNumber, "2");
+    assert.equal(await processCountingEdit(guildId, "count-1"), false);
     const defaults = await getLevelingConfig(guildId);
     assert.deepEqual([defaults.enabled, defaults.minXp, defaults.maxXp, defaults.cooldownSeconds, defaults.excludeRelay], [false, 15, 25, 60, true]);
     assert.equal(await post("disabled"), null);
