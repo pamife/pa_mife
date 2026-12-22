@@ -13,19 +13,24 @@ const settings = z.object({
   lookupLimit: z.number().int().min(0).max(100).default(50),
   importLimit: z.number().int().min(1).max(1000).default(100),
   retries: z.number().int().min(0).max(8).default(3),
-}).strict().refine(value => value.sourceId !== value.errorChannelId);
+}).strict();
 
 export type Config = z.infer<typeof settings>;
+
+export function parseConfig(input: unknown, guildId?: string): Config {
+  const parsed = settings.safeParse(guildId && input && typeof input === "object" ? { ...input, guildId } : input);
+  if (!parsed.success) {
+    throw new Error("Check these punishment case settings: " +
+      parsed.error.issues.map(issue => issue.path.join(".") || "configuration").join(", ") + ".");
+  }
+  if (parsed.data.sourceId === parsed.data.errorChannelId) throw new Error("The source and error channels must be different.");
+  return parsed.data;
+}
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config | null {
   if (env.PUNISHMENT_CASES_ENABLED !== "true") return null;
   let input: unknown;
   try { input = JSON.parse(env.PUNISHMENT_CASES_CONFIG ?? ""); }
   catch { throw new Error("PUNISHMENT_CASES_CONFIG must contain a JSON object."); }
-  const parsed = settings.safeParse(input);
-  if (!parsed.success) {
-    throw new Error("Check punishment case configuration fields " +
-      parsed.error.issues.map(issue => issue.path.join(".") || "configuration").join(", ") + ".");
-  }
-  return parsed.data;
+  return parseConfig(input);
 }

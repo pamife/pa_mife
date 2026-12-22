@@ -1,7 +1,8 @@
 import { NextFunction, Request, Response, Router } from "express";
-import { PermissionFlagsBits } from "discord.js";
+import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { changelogDefaults } from "../../types/changelog";
-import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
+import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
+import { punishmentCaseDefaults } from "../../types/punishmentCases";
 import { discordClient } from "../bot/client";
 import { AuthenticatedRequest, requireAuth, requireManageServer, requireTrustedMutation } from "../middleware/authMiddleware";
 import { deleteAnnouncement, deleteDraft, getChangelog, listChangelogs, publishChangelog, saveChangelog } from "../services/changelogService";
@@ -9,6 +10,9 @@ import { isChangelogChannel, parseChangelog, parseChangelogSettings, snowflake, 
 import { getGuildPlugin, listGuildPlugins, PluginError, saveGuildPlugin } from "../services/pluginService";
 import { getUserManageableGuilds } from "../services/guildService";
 import { activation } from "../services/giveaways/store";
+import { parseConfig } from "../services/punishmentCases/config";
+import { CaseIssue, getChannels } from "../services/punishmentCases/delivery";
+import { db } from "../services/punishmentCases/store";
 import giveaways from "./giveaways";
 
 const permissions = { "manage-server": requireManageServer } satisfies Record<PluginDefinition["permission"], typeof requireManageServer>;
@@ -90,7 +94,51 @@ changelog.delete("/changelogs/:id/announcement", endpoint(async (req, res) => {
   res.json(await deleteAnnouncement(guild(req), draftId(req)));
 }));
 
-const features: Partial<Record<string, Router>> = { [CHANGELOG_PLUGIN]: changelog, [GIVEAWAYS_PLUGIN]: giveaways };
+const cases = Router({ mergeParams: true });
+
+async function validateCaseSettings(req: Request, input: unknown) {
+  let config;
+  try { config = parseConfig(input, req.params.guildId); }
+  catch (error) { throw new PluginError(400, (error as Error).message); }
+  guild(req);
+  try { await getChannels(discordClient, config); }
+  catch (error) {
+    if (error instanceof CaseIssue) throw new PluginError(400, error.detail);
+    throw new PluginError(400, "Discord-Kanäle oder Bot-Berechtigungen konnten nicht überprüft werden.");
+  }
+  const mapped = await db.punishmentForumCase.findFirst({
+    where: { guildId: config.guildId, sourceId: config.sourceId, forumId: { not: config.forumId } }, select: { id: true },
+  });
+  if (mapped) throw new PluginError(409, "Für diesen Log-Kanal existieren Fälle in einem anderen Forum. Verwende das bisherige Forum oder einen neuen Log-Kanal.");
+  const { guildId: _guildId, ...settings } = config;
+  return settings;
+}
+
+cases.get("/settings", endpoint(async (req, res) => {
+  const row = await getGuildPlugin(req.params.guildId, PUNISHMENT_CASES_PLUGIN);
+  res.json({ enabled: row?.enabled ?? false, settings: { ...punishmentCaseDefaults, ...JSON.parse(row?.config ?? "{}") } });
+}));
+cases.put("/settings", endpoint(async (req, res) => {
+  const settings = await validateCaseSettings(req, req.body);
+  const row = await saveGuildPlugin(req.params.guildId, PUNISHMENT_CASES_PLUGIN, { config: JSON.stringify(settings) });
+  res.json({ enabled: row.enabled, settings });
+}));
+cases.get("/options", endpoint(async (req, res) => {
+  const server = guild(req);
+  const [channels, roles] = await Promise.all([server.channels.fetch(), server.roles.fetch()]);
+  res.json({
+    channels: [...channels.values()].flatMap(channel =>
+      channel?.type === ChannelType.GuildText ? [{ id: channel.id, name: channel.name }] : []),
+    forums: [...channels.values()].flatMap(channel =>
+      channel?.type === ChannelType.GuildForum ? [{ id: channel.id, name: channel.name,
+        tags: channel.availableTags.map(({ id, name }) => ({ id, name })) }] : []),
+    roles: [...roles.values()].filter(role => role.id !== server.id).map(({ id, name }) => ({ id, name })),
+  });
+}));
+
+const features: Partial<Record<string, Router>> = {
+  [CHANGELOG_PLUGIN]: changelog, [GIVEAWAYS_PLUGIN]: giveaways, [PUNISHMENT_CASES_PLUGIN]: cases,
+};
 const catalog = Router({ mergeParams: true });
 catalog.get("/", requireManageServer, endpoint(async (req, res) => {
   res.json(await listGuildPlugins(req.params.guildId));
@@ -100,6 +148,11 @@ for (const plugin of plugins) {
   catalog.use(path, permissions[plugin.permission]);
   catalog.patch(path, endpoint(async (req, res) => {
     if (typeof req.body?.enabled !== "boolean") throw new PluginError(400, "Ungültiger Plugin-Status.");
+    if (plugin.id === PUNISHMENT_CASES_PLUGIN && req.body.enabled) {
+      const current = await getGuildPlugin(req.params.guildId, plugin.id);
+      if (!current) throw new PluginError(400, "Konfiguriere zuerst das Fallmodul.");
+      await validateCaseSettings(req, JSON.parse(current.config));
+    }
     const row = plugin.id === GIVEAWAYS_PLUGIN
       ? await activation(req.params.guildId, req.user!, req.body.enabled)
       : await saveGuildPlugin(req.params.guildId, plugin.id, { enabled: req.body.enabled });
@@ -107,7 +160,7 @@ for (const plugin of plugins) {
   }));
 
   const feature = features[plugin.id];
-  if (plugin.id === GIVEAWAYS_PLUGIN && feature) catalog.use(path, feature);
+  if ((plugin.id === GIVEAWAYS_PLUGIN || plugin.id === PUNISHMENT_CASES_PLUGIN) && feature) catalog.use(path, feature);
   else if (feature) catalog.use(path, (req, res, next) => {
     void getGuildPlugin(req.params.guildId, plugin.id).then((row) => {
       if (!row?.enabled) throw new PluginError(409, `${plugin.name} ist für diesen Server deaktiviert.`);

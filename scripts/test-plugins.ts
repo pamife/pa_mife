@@ -5,11 +5,12 @@ import { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrismaClient } from "@prisma/client";
-import { ChannelType, ComponentType, DiscordAPIError, MessageCreateOptions, MessageFlags, MessagePayload, PermissionFlagsBits, PermissionsBitField, RESTPostAPIChannelMessageJSONBody } from "discord.js";
+import { ChannelType, Client, ComponentType, DiscordAPIError, Events, MessageCreateOptions, MessageFlags, MessagePayload, PermissionFlagsBits, PermissionsBitField, RESTPostAPIChannelMessageJSONBody } from "discord.js";
 import express from "express";
 import jwt from "jsonwebtoken";
 import { ChangelogContent, changelogDefaults, changelogLimits, newChangelog, newSection } from "../src/types/changelog";
-import { CHANGELOG_PLUGIN } from "../src/types/plugins";
+import { CHANGELOG_PLUGIN, PUNISHMENT_CASES_PLUGIN } from "../src/types/plugins";
+import { punishmentCaseDefaults, punishmentCaseTags } from "../src/types/punishmentCases";
 
 const guildA = "100000000000000001";
 const guildB = "100000000000000002";
@@ -23,6 +24,14 @@ const roleId = "100000000000000009";
 const pingId = "100000000000000010";
 const messageId = "100000000000000011";
 const endpoint = `plugins/${CHANGELOG_PLUGIN}`;
+const casesEndpoint = `plugins/${PUNISHMENT_CASES_PLUGIN}`;
+const caseSource = "100000000000000013";
+const caseForum = "100000000000000014";
+const caseTags = punishmentCaseTags.map((name, index) => ({ id: String(100000000000000020n + BigInt(index)), name }));
+const caseSettings = {
+  ...punishmentCaseDefaults, sourceId: caseSource, forumId: caseForum, roleIds: [roleId], webhookIds: ["100000000000000015"],
+  tags: Object.fromEntries(caseTags.map(({ id, name }) => [name, id])), brand: "Test Minecraft",
+};
 const draft = (number: number) => number.toString(16).padStart(32, "0");
 
 const settings = { ...changelogDefaults, channelId: channelA, roleId, autoPing: true, language: "de" as const, footer: "GuildPilot" };
@@ -89,10 +98,18 @@ async function exercise() {
       },
     };
     const everyone = { id: guildId, name: "@everyone", position: 0 };
+    const punishmentChannels = guildId === guildA ? [
+      { id: caseSource, name: "ban-logs", type: ChannelType.GuildText,
+        permissionsFor: () => new PermissionsBitField([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]) },
+      { id: caseForum, name: "cases", type: ChannelType.GuildForum, availableTags: caseTags, isThreadOnly: () => true,
+        permissionsFor: (member: unknown) => new PermissionsBitField(member === everyone ? [] : [PermissionFlagsBits.Administrator]) },
+    ] : [];
+    const channels = new Map([channel, ...punishmentChannels].map(value => [value.id, value]));
     const guild = {
       id: guildId, available: true, name: guildId, iconURL: () => null, memberCount: 10,
-      channels: { fetch: async (id?: string) => id ? id === channelId ? channel : null : new Map([[channelId, channel]]) },
-      roles: { fetch: async (id?: string) => id ? guildId === guildA && id === roleId ? role : null
+      channels: { fetch: async (id?: string) => id ? channels.get(id) ?? null : channels },
+      roles: { everyone, cache: new Map(guildId === guildA ? [[roleId, role]] : []),
+        fetch: async (id?: string) => id ? guildId === guildA && id === roleId ? role : null
         : new Map([...(guildId === guildA ? [[roleId, role] as const] : []), [guildId, everyone] as const]) },
       members: {
         cache: new Map(),
@@ -102,7 +119,7 @@ async function exercise() {
           if (id === outsider || id === owner) throw new Error("Not a member");
           const discordPermissions = id === admin && authorized ? PermissionFlagsBits.Administrator
             : id === manager && guildId === guildB ? PermissionFlagsBits.ManageGuild : 0n;
-          return { permissions: new PermissionsBitField(discordPermissions) };
+          return { id, guild, permissions: new PermissionsBitField(discordPermissions) };
         },
       },
     };
@@ -146,6 +163,52 @@ async function exercise() {
     assert.equal((await call("plugins", { user: manager })).status, 403);
     assert.equal((await call("plugins", { user: manager, guild: guildB, scope: "plugins" })).status, 200);
     assert.equal((await call("", { user: manager, guild: guildB, scope: "plugins" })).status, 403);
+    const listed = await (await call("plugins")).json();
+    assert.equal(listed.find((plugin: { id: string }) => plugin.id === PUNISHMENT_CASES_PLUGIN).enabled, false);
+    assert.equal((await call(`${casesEndpoint}/settings`, { user: outsider })).status, 403);
+    assert.equal((await call(casesEndpoint, { method: "PATCH", body: { enabled: true } })).status, 400);
+    assert.equal((await (await call(`${casesEndpoint}/options`)).json()).forums[0].tags.length, 7);
+    assert.equal((await call(`${casesEndpoint}/settings`, { method: "PUT", body: { ...caseSettings, forumId: channelB } })).status, 400);
+    assert.equal((await call(`${casesEndpoint}/settings`, { method: "PUT", body: caseSettings })).status, 200);
+    const savedCase = await (await call(`${casesEndpoint}/settings`)).json();
+    assert.equal(savedCase.enabled, false);
+    assert.deepEqual(savedCase.settings, JSON.parse(JSON.stringify(caseSettings)));
+    assert.equal((await call(casesEndpoint, { method: "PATCH", body: { enabled: true } })).status, 200);
+    const { enabledCaseConfig } = await import("../src/backend/services/punishmentCases/plugin");
+    assert.equal((await enabledCaseConfig(guildA))?.forumId, caseForum);
+    assert.equal(await enabledCaseConfig(guildB), null);
+    await pluginDb.punishmentForumCase.create({ data: {
+      guildId: guildA, sourceId: caseSource, forumId: caseForum, punishmentId: "BAN-000487", kind: "Ban",
+      player: "Block_Player", playerKey: "block_player", state: JSON.stringify({ player: "Block_Player" }),
+    } });
+    const lookupClient = new Client({ intents: [] });
+    const { setupPunishmentCases } = await import("../src/backend/bot/punishmentCaseHandler");
+    setupPunishmentCases(lookupClient);
+    const adminGuild = discordClient.guilds.cache.get(guildA)!;
+    async function lookup(options: { name?: string; id?: string }, user = admin) {
+      let resolve!: (value: string) => void;
+      const promise = new Promise<string>(done => { resolve = done; });
+      const interaction = {
+        guildId: guildA, guild: adminGuild, commandName: "cases", user: { id: user }, isChatInputCommand: () => true,
+        options: { getString: (key: keyof typeof options) => options[key] ?? null, getInteger: () => null, getUser: () => null },
+        deferred: false,
+        deferReply: async ({ flags }: { flags: number }) => {
+          assert.equal(flags, MessageFlags.Ephemeral);
+          interaction.deferred = true;
+        },
+        editReply: async (reply: unknown) => { resolve(JSON.stringify(reply)); },
+      };
+      lookupClient.listeners(Events.InteractionCreate)[0](interaction);
+      return promise;
+    }
+    try {
+      assert.match(await lookup({ name: "BLOCK_PLAYER" }), /BAN-000487/);
+      assert.match(await lookup({ id: "ban-000487" }), /Block/);
+      assert.doesNotMatch(await lookup({ id: "BAN-000487" }, outsider), /Block_Player|BAN-000487/);
+    } finally { await lookupClient.destroy(); }
+    assert.equal((await call(casesEndpoint, { method: "PATCH", body: { enabled: false } })).status, 200);
+    assert.equal(await enabledCaseConfig(guildA), null);
+    assert.deepEqual((await (await call(`${casesEndpoint}/settings`)).json()).settings, JSON.parse(JSON.stringify(caseSettings)));
     const accessible = await (await call("plugin-access", { guild: "", user: manager, scope: "plugins" })).json();
     assert.deepEqual(accessible.map((row: { id: string }) => row.id), [guildB]);
     assert.equal((await call(endpoint, { method: "PATCH", origin: "https://untrusted.example", body: { enabled: true } })).status, 403);
@@ -296,7 +359,7 @@ if (process.argv.includes("--exercise")) {
       if (result.error) throw result.error;
       assert.equal(result.status, 0);
     }
-    console.log("Guild plugin and Changelog Publisher checks passed.");
+    console.log("Guild plugin, Changelog Publisher and Minecraft case settings and lookup checks passed.");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

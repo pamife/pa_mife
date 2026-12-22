@@ -1,11 +1,12 @@
 export const CHANGELOG_PLUGIN = "changelog-publisher";
 export const GIVEAWAYS_PLUGIN = "giveaways";
+export const PUNISHMENT_CASES_PLUGIN = "punishment-cases";
 
 export interface PluginDefinition {
   id: string;
   name: string;
   description: string;
-  icon: "changelog" | "gift";
+  icon: "changelog" | "gift" | "cases";
   permission: "manage-server";
   configurable: boolean;
   experimental?: boolean;
@@ -23,6 +24,13 @@ export const plugins: readonly PluginDefinition[] = [{
   name: "Giveaways",
   description: "Create, manage, and monitor professional Discord giveaways with advanced participant verification and winner management.",
   icon: "gift",
+  permission: "manage-server",
+  configurable: true,
+}, {
+  id: PUNISHMENT_CASES_PLUGIN,
+  name: "Minecraft-Fälle",
+  description: "TGGPunish-Webhooks in Discord-Forumsfälle mit Status und Verlauf umwandeln.",
+  icon: "cases",
   permission: "manage-server",
   configurable: true,
 }];

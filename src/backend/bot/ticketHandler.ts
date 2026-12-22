@@ -48,6 +48,7 @@ import { TicketTypeConfig, TicketPanelComponentItem } from "../types/ticketCompo
 import { countingCommand } from "./countingHandler";
 import { levelingCommands } from "./levelingHandler";
 import { moderationCommands } from "./moderationHandler";
+import { punishmentCaseCommand } from "./punishmentCaseHandler";
 import { config as openAI } from "../openai/config";
 
 // Register Slash Commands globally for bot
@@ -88,7 +89,7 @@ export async function registerSlashCommands(client: Client) {
     );
 
   try {
-    const results = await Promise.allSettled([ticketCommand, closeRequestCommand, countingCommand, ...levelingCommands, ...moderationCommands].map((command) =>
+    const results = await Promise.allSettled([ticketCommand, closeRequestCommand, countingCommand, punishmentCaseCommand, ...levelingCommands, ...moderationCommands].map((command) =>
       client.application.commands.create(command.toJSON())
     ));
     for (const result of results) {

@@ -126,7 +126,7 @@ async function exercise() {
         commandName: action, customId, message: { author: { id: botId } },
         inCachedGuild: () => true, isChatInputCommand: () => kind === "slash",
         isButton: () => kind === "button", isModalSubmit: () => kind === "modal",
-        options: { getUser: () => ({ id: targetId }), getString: () => "A reason",
+        options: { getUser: () => ({ id: targetId }), getString: (key: string) => key === "reason" ? "A reason" : null,
           getBoolean: () => dm, getInteger: () => action === "timeout" ? 5 : null },
         fields: { getTextInputValue: () => "Reviewed the evidence" },
         deferred: false, replied: false,

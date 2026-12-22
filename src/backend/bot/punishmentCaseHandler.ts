@@ -1,18 +1,20 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  type ChatInputCommandInteraction, Client, DiscordAPIError, Events, InteractionContextType, MessageFlags,
+  type ChatInputCommandInteraction, type Message, type PartialMessage, Client, DiscordAPIError, Events, InteractionContextType, MessageFlags,
   PermissionFlagsBits as P, RESTJSONErrorCodes, SlashCommandBuilder,
 } from "discord.js";
 import { authorizePermission } from "../services/moderationActions";
 import { importDate, importScope, previewImport, scanImport, stepImport } from "../services/punishmentCases/backfill";
-import { type Config, loadConfig } from "../services/punishmentCases/config";
+import { PUNISHMENT_CASES_PLUGIN } from "../../types/plugins";
+import { type Config, parseConfig } from "../services/punishmentCases/config";
+import { enabledCaseConfig, importLegacyCaseConfig } from "../services/punishmentCases/plugin";
 import {
   bindRecoveredMessage, boundThread, CaseIssue, type Channels, getChannels, noMentions, report, safeError, summary, synchronize, url,
 } from "../services/punishmentCases/delivery";
 import { authorized, parse, punishmentId, type SourceMessage } from "../services/punishmentCases/events";
 import { db, ingest, keyOf, scopeOf } from "../services/punishmentCases/store";
 
-const command = new SlashCommandBuilder().setName("case").setDescription("Minecraft punishment forum cases")
+export const punishmentCaseCommand = new SlashCommandBuilder().setName("case").setDescription("Minecraft punishment forum cases")
   .setContexts(InteractionContextType.Guild)
   .addSubcommand(sub => sub.setName("find").setDescription("Find a punishment case")
     .addStringOption(option => option.setName("id").setDescription("Punishment ID").setMaxLength(40).setRequired(true)))
@@ -67,7 +69,8 @@ async function executeCommand(interaction: ChatInputCommandInteraction, config: 
   const member = await interaction.guild?.members.fetch({ user: interaction.user.id, force: true });
   if (!member) throw new CaseIssue("This command is limited to authorized staff.");
   const admin = member.permissions.has(P.Administrator);
-  const sub = interaction.options.getSubcommand();
+  const sub = interaction.commandName === "cases" ? interaction.options.getString("id") ? "find" : "player"
+    : interaction.options.getSubcommand();
   const repair = sub === "sync" ? interaction.options.getString("repair") : null;
   if ((sub === "backfill" || repair) && !admin) throw new CaseIssue("This command requires Administrator.");
   if (!admin) {
@@ -104,7 +107,7 @@ async function executeCommand(interaction: ChatInputCommandInteraction, config: 
     skip: (page - 1) * 10, take: 11 });
     return reply(rows.length ? [`Page ${page}`, ...rows.slice(0, 10).map(row =>
       row.threadId && row.sync !== "recovery" ? `[${row.punishmentId}](${url(config.guildId, row.threadId)})` : row.punishmentId),
-    rows.length > 10 ? `Run /case player with page ${page + 1} for more.` : ""].filter(Boolean).join("\n") : "No matching cases on this page.");
+    rows.length > 10 ? `Run /cases with the same name and page ${page + 1} for more.` : ""].filter(Boolean).join("\n") : "No matching cases on this page.");
   }
   const identity = punishmentId(interaction.options.getString("id", true));
   if (!identity) throw new CaseIssue("Enter a valid punishment ID.");
@@ -150,32 +153,28 @@ async function executeCommand(interaction: ChatInputCommandInteraction, config: 
 }
 
 export function setupPunishmentCases(client: Client) {
-  let config: Config | null;
-  try { config = loadConfig(); }
-  catch (error) { console.error("[Punishment cases]", (error as Error).message); return; }
-  if (!config) return;
-  const settings = config;
+  const validated = new Map<string, { config: string; channels: Channels; checkedAt: number }>();
+  const lastHealthReport = new Map<string, number>();
   let running = false;
-  let lastHealthReport = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let channels: Channels | undefined;
-  let checkedAt = 0;
+  let cursor = 0;
 
-  async function tick() {
-    if (running || !client.isReady()) return;
-    running = true;
+  async function processGuild(guildId: string, stored: string) {
+    let settings: Config | undefined;
     try {
-      if (!channels || Date.now() - checkedAt >= 60000) {
-        channels = await getChannels(client, settings);
-        checkedAt = Date.now();
+      settings = parseConfig(JSON.parse(stored), guildId);
+      let cached = validated.get(guildId);
+      if (!cached || cached.config !== stored || Date.now() - cached.checkedAt >= 60000) {
+        cached = { config: stored, channels: await getChannels(client, settings), checkedAt: Date.now() };
+        validated.set(guildId, cached);
       }
       await stepImport(settings, error => { throw error; });
       const row = await db.punishmentForumCase.findFirst({
-        where: { ...scopeOf(settings), sync: "pending", nextRun: { lte: new Date() } },
+        where: { ...scopeOf(settings), forumId: settings.forumId, sync: "pending", nextRun: { lte: new Date() } },
         orderBy: [{ nextRun: "asc" }, { id: "asc" }],
       });
       if (!row) return;
-      try { await synchronize(channels, settings, row); }
+      try { await synchronize(cached.channels, settings, row); }
       catch (error) {
         const recover = error instanceof CaseIssue && error.recovery;
         const attempts = row.attempts + 1;
@@ -189,15 +188,39 @@ export function setupPunishmentCases(client: Client) {
         await report(client, settings, row.punishmentId, error, finished);
       }
     } catch (error) {
-      if (Date.now() - lastHealthReport > 60000) {
-        lastHealthReport = Date.now();
-        await report(client, settings, "Worker health", error);
+      if (Date.now() - (lastHealthReport.get(guildId) ?? 0) > 60000) {
+        lastHealthReport.set(guildId, Date.now());
+        if (settings) await report(client, settings, "Worker health", error);
+        else console.warn("[Punishment cases] Invalid stored settings for guild", guildId);
+      }
+    }
+  }
+
+  async function tick() {
+    if (running || !client.isReady()) return;
+    running = true;
+    try {
+      const active = await db.guildPlugin.findMany({ where: { pluginId: PUNISHMENT_CASES_PLUGIN, enabled: true },
+        select: { guildId: true, config: true }, orderBy: { guildId: "asc" } });
+      const guilds = active.filter(row => client.guilds.cache.get(row.guildId)?.available);
+      const ids = new Set(guilds.map(row => row.guildId));
+      for (const id of validated.keys()) if (!ids.has(id)) validated.delete(id);
+      for (const id of lastHealthReport.keys()) if (!ids.has(id)) lastHealthReport.delete(id);
+      if (!guilds.length) return;
+      const batch = Array.from({ length: Math.min(4, guilds.length) }, (_, index) => guilds[(cursor + index) % guilds.length]);
+      cursor = (cursor + batch.length) % guilds.length;
+      await Promise.all(batch.map(row => processGuild(row.guildId, row.config)));
+      lastHealthReport.delete("database");
+    } catch {
+      if (Date.now() - (lastHealthReport.get("database") ?? 0) > 60000) {
+        lastHealthReport.set("database", Date.now());
+        console.warn("[Punishment cases] Could not load active plugins.");
       }
     } finally { running = false; }
   }
 
-  async function receive(message: SourceMessage) {
-    if (!client.options.intents.has("MessageContent") || !authorized(message, settings, client.user?.id)) return;
+  async function receive(message: SourceMessage, settings: Config) {
+    if (!authorized(message, settings, client.user?.id)) return;
     const result = parse(message);
     if (result.malformed || result.unknown || !message.embeds.length && !message.components.length) {
       await report(client, settings, `Source message ${message.id}`, new CaseIssue("Unknown or malformed webhook payload."), false);
@@ -216,37 +239,53 @@ export function setupPunishmentCases(client: Client) {
     }
   }
 
-  client.once(Events.ClientReady, async ready => {
-    void ready.guilds.fetch(settings.guildId).then(guild => guild.commands.create(command.toJSON()))
-      .catch(error => report(client, settings, "Slash command registration", error));
+  client.once(Events.ClientReady, async () => {
+    try { await importLegacyCaseConfig(); }
+    catch { console.warn("[Punishment cases] Could not import legacy environment settings."); }
     void tick();
     timer = setInterval(() => { void tick(); }, 1500);
     timer.unref();
   });
   client.on(Events.Invalidated, () => { if (timer) clearInterval(timer); });
   client.on(Events.ChannelUpdate, (_old, channel) => {
-    if (channel.id === settings.forumId || channel.id === settings.sourceId) checkedAt = 0;
+    if ("guildId" in channel) validated.delete(channel.guildId);
   });
   client.on(Events.ChannelDelete, channel => {
-    if (channel.id === settings.forumId || channel.id === settings.sourceId) checkedAt = 0;
+    if ("guildId" in channel) validated.delete(channel.guildId);
   });
-  client.on(Events.GuildRoleUpdate, (_old, role) => {
-    if (role.guild.id === settings.guildId) checkedAt = 0;
-  });
-  client.on(Events.MessageCreate, message => {
-    void receive(message).catch(error => report(client, settings, "Live ingestion", error));
-  });
-  client.on(Events.MessageUpdate, (_old, message) => {
-    if (message.guildId !== settings.guildId || message.channelId !== settings.sourceId) return;
-    void (message.partial ? message.fetch() : Promise.resolve(message)).then(receive)
-      .catch(error => report(client, settings, "Source message update", error));
-  });
+  client.on(Events.GuildRoleUpdate, (_old, role) => validated.delete(role.guild.id));
+
+  async function receiveGatewayMessage(candidate: Message | PartialMessage) {
+    if (!candidate.guildId || !client.options.intents.has("MessageContent") || (!candidate.partial && !candidate.webhookId)) return;
+    const settings = await enabledCaseConfig(candidate.guildId);
+    if (!settings || settings.sourceId !== candidate.channelId) return;
+    await receive(candidate.partial ? await candidate.fetch() : candidate, settings)
+      .catch(error => report(client, settings, "Live ingestion", error));
+  }
+  const receiveError = (error: unknown) => console.warn("[Punishment cases] Could not read source event:", safeError(error));
+  client.on(Events.MessageCreate, message => { void receiveGatewayMessage(message).catch(receiveError); });
+  client.on(Events.MessageUpdate, (_old, message) => { void receiveGatewayMessage(message).catch(receiveError); });
   client.on(Events.InteractionCreate, interaction => {
-    if (!interaction.isChatInputCommand() || interaction.commandName !== "case" || interaction.guildId !== settings.guildId) return;
-    void interaction.deferReply({ flags: MessageFlags.Ephemeral }).then(() => executeCommand(interaction, settings))
-      .catch(async error => {
-        if (!(error instanceof CaseIssue)) await report(client, settings, "Slash command", error, false);
-        if (interaction.deferred) await interaction.editReply({ content: safeError(error), allowedMentions: noMentions }).catch(() => undefined);
-      });
+    if (!interaction.isChatInputCommand() || !interaction.guildId) return;
+    if (interaction.commandName === "cases") {
+      const name = interaction.options.getString("name");
+      const id = interaction.options.getString("id");
+      const user = interaction.options.getUser("user");
+      if (user && !name && !id) return;
+      if (Number(Boolean(name)) + Number(Boolean(id)) + Number(Boolean(user)) !== 1) {
+        void interaction.reply({ content: "Use /cases name:<Minecraft player>, /cases id:<punishment ID>, or /cases user:<Discord user>.",
+          flags: MessageFlags.Ephemeral, allowedMentions: noMentions }).catch(receiveError);
+        return;
+      }
+    } else if (interaction.commandName !== "case") return;
+    const guildId = interaction.guildId;
+    void interaction.deferReply({ flags: MessageFlags.Ephemeral }).then(async () => {
+      const settings = await enabledCaseConfig(guildId);
+      if (!settings) throw new CaseIssue("The Minecraft cases plugin is disabled in this server.");
+      await executeCommand(interaction, settings);
+    }).catch(async error => {
+      if (!(error instanceof CaseIssue)) console.warn("[Punishment cases] Slash command:", safeError(error));
+      if (interaction.deferred) await interaction.editReply({ content: safeError(error), allowedMentions: noMentions }).catch(() => undefined);
+    });
   });
 }

@@ -20,18 +20,13 @@ Manage Threads allows the bot to update moderated tags and restore archived post
 
 ## Configuration
 
-Use the backend's existing `.env`. Replace every example ID and keep the JSON on one line for Docker Compose and dotenv.
-
-```dotenv
-PUNISHMENT_CASES_ENABLED=false
-PUNISHMENT_CASES_CONFIG='{"guildId":"100000000000000001","sourceId":"100000000000000002","forumId":"100000000000000003","webhookIds":["100000000000000004"],"roleIds":[],"tags":{"ban":"100000000000000011","mute":"100000000000000012","active":"100000000000000013","expired":"100000000000000014","revoked":"100000000000000015","replaced":"100000000000000016","evidence":"100000000000000017"},"brand":"TheGodGen","lookupLimit":50,"importLimit":100,"retries":3}'
-```
+Select the Discord server in the dashboard and open **Plugins → Minecraft-Fälle → Konfigurieren**. Select the punishment log channel, private forum, and its seven managed tags. Enter the numeric webhook IDs and server display name. Save the settings, then activate the plugin from the settings screen or plugin card. Changes apply while the backend is running. Each guild has its own settings.
 
 - `roleIds` is an additional allowlist for non-administrators. An empty array uses the existing moderation **Cases** permission and roles alone. Staff also need forum access. Guild administrators may manage imports and repairs.
 - `errorChannelId` is optional and must identify a separate private text channel. Diagnostics go to the server log and terminal failures and worker health errors can also go to that channel.
 - `lookupLimit` sets the one-time recent source lookup for an incomplete case. It accepts 0 to 100 and defaults to 50. A later webhook or import can fill in the original issue record.
 - `importLimit` sets the default message scan bound, from 1 to 1,000. It defaults to 100. `retries` sets automatic retries after the initial attempt, from 0 to 8, and defaults to 3.
-- Set `PUNISHMENT_CASES_ENABLED=true` when the test configuration is ready and restart the backend. Run one backend worker for the configured source.
+- The backend imports an existing enabled `PUNISHMENT_CASES_CONFIG` into the dashboard on startup if the guild has no saved plugin settings. Dashboard settings then take precedence. Run one backend worker for each configured source.
 
 ## Supported webhook payloads
 
@@ -55,8 +50,10 @@ For example, the Components V2 duration edit has a `Punishment edited` heading a
 
 | Command | Behavior |
 | --- | --- |
-| `/case find id` | Shows the current summary and links the available forum post |
-| `/case player name [page]` | Case-insensitive exact player search, ten IDs per page |
+| `/cases id:BAN-000487` | Shows the Minecraft case summary and links the available forum post |
+| `/cases name:gijs_letink [page]` | Case-insensitive exact Minecraft player search, ten IDs per page |
+| `/cases user` | Existing Discord moderation history for a Discord user |
+| `/case find id`, `/case player name [page]` | Alternate commands for the same Minecraft lookups |
 | `/case status` | Reports health, last successful sync, pending work, and recent failed cases |
 | `/case sync id` | Queues safe reconciliation for one case |
 | `/case sync id repair [message]` | Administrator-only recovery controls |
@@ -81,8 +78,8 @@ SQLite stores case IDs, event receipts, Discord message IDs, and a pending-write
 ## Test, deploy, and roll back
 
 1. Run `npm run test:punishment-cases` and `npm run build` locally. The module tests use a temporary SQLite database and mocked Discord calls.
-2. Enable the module for a test webhook, source, and private forum as above. Run `/case status`. Verify that a staff account without forum access cannot use the case commands.
+2. Save and enable the module in the dashboard for the test webhook, source, and private forum. Run `/case status`. Verify that a staff account without forum access cannot use the case commands. Use `/cases name:` with a Minecraft player name and `/cases id:` with a punishment ID.
 3. Emit a temporary ban from test Minecraft, then a different punishment for the same player. Confirm two posts with distinct IDs. Repeat the first source payload to verify that its case remains singular. Edit the duration and reason, add and remove proof, then expire or revoke the punishment. Verify the summary, event replies, tags, and original issuer. Add a staff note and a manual tag before a change and check that both survive. Run `/case sync` after restarting and check that history is unchanged.
 4. Archive a test case and send an update. Check that the event appears and the post is archived again. Repeat with a locked post and check that it requires staff recovery. Run a small `/case backfill action:preview`, then an explicitly authorized test import. Check pause/resume and the final totals.
 5. On Debian, deploy only when approved for the target channels. Run `git pull --ff-only`, `docker compose build`, and `docker compose up -d` on the host. The existing Compose backend entrypoint backs up SQLite under `data/backups` before additive schema synchronization. Migration `20261222010000_punishment_cases` adds four tables and their indexes. On migration-managed installs, back up the database first and run `npx prisma migrate deploy` against the intended database. Local `db push` installs can continue using their existing non-destructive workflow.
-6. To roll back, first set `PUNISHMENT_CASES_ENABLED=false` and recreate the backend. This preserves existing posts, mappings, and the journal. If you also roll back application images, retain the backup and existing database. A previous schema-sync entrypoint may refuse to start because removing the new tables would lose data. In that case use the disabled new backend or coordinate a backed-up database rollback. A test guild slash command may remain visible after disabling. It performs no work and can be removed separately through the application guild-command API.
+6. To roll back, disable **Minecraft-Fälle** in the dashboard for the guild. This preserves existing posts, mappings, and the journal. If you roll back to the original environment-configured implementation, also set `PUNISHMENT_CASES_ENABLED=false` before restarting. Retain the backup and database if rolling back application images. A version predating the case tables may refuse to sync the schema because removing those tables would lose data. In that case use the disabled backend or coordinate a backed-up database rollback.

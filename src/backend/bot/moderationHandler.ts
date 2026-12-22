@@ -51,7 +51,12 @@ export const moderationCommands = [
     .addChannelOption(o => o.setName("channel").setDescription("Text channel").setRequired(true))
     .addIntegerOption(o => o.setName("seconds").setDescription("Seconds; 0 disables").setMinValue(0).setMaxValue(21600).setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(true).setMaxLength(450)),
-  command("cases", "Privately view a user's moderation history"),
+  new SlashCommandBuilder().setName("cases").setDescription("Privately look up Minecraft or Discord cases")
+    .setContexts(InteractionContextType.Guild)
+    .addStringOption(option => option.setName("name").setDescription("Minecraft player name").setMaxLength(80))
+    .addStringOption(option => option.setName("id").setDescription("Minecraft punishment ID").setMaxLength(40))
+    .addIntegerOption(option => option.setName("page").setDescription("Minecraft player search page").setMinValue(1).setMaxValue(10000))
+    .addUserOption(option => option.setName("user").setDescription("Discord user for server moderation cases")),
 ];
 
 type Operation = ModerationAction | "cases";
@@ -136,7 +141,9 @@ async function handleCaseControl(interaction: ModInteraction, guild: Guild, cust
 }
 
 function handlesModeration(interaction: Interaction) {
-  return (interaction.isChatInputCommand() && moderationCommands.some(command => command.name === interaction.commandName)) ||
+  return (interaction.isChatInputCommand() && moderationCommands.some(command => command.name === interaction.commandName) &&
+      (interaction.commandName !== "cases" || (!!interaction.options.getUser("user") &&
+        !interaction.options.getString("name") && !interaction.options.getString("id")))) ||
     ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith("mod:"));
 }
 
