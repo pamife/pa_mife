@@ -14,6 +14,7 @@ import { createAutoLeaveBackup } from "../services/backupService";
 import { backfillApplicationReviewAccents } from "../services/applicationReview";
 import { setupGiveaways } from "./giveawayHandler";
 import { setupPunishmentCases } from "./punishmentCaseHandler";
+import { setupMinecraftLinks } from "./minecraftLinkHandler";
 
 export let hasMessageContentIntent = true;
 
@@ -48,6 +49,7 @@ function registerClientEvents(client: Client) {
   setupGuildMessageHandler(client);
   setupGiveaways(client);
   setupPunishmentCases(client);
+  setupMinecraftLinks(client);
 
   client.once(Events.ClientReady, (c) => {
     void registerSlashCommands(c);

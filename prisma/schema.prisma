@@ -1042,6 +1042,59 @@ model GiveawayJob {
   @@index([giveawayId, doneAt])
 }
 
+model MinecraftLink {
+  guildId      String
+  uuid         String
+  name         String
+  nameKey      String
+  discordId    String
+  discordName  String
+  discordKey   String
+  linkedAt     DateTime @default(now())
+  groupsJson   String @default("[]")
+  observedAt   DateTime?
+  reconciledAt DateTime?
+
+  @@id([guildId, uuid])
+  @@unique([guildId, discordId])
+  @@index([guildId, nameKey])
+  @@index([guildId, reconciledAt])
+}
+
+model MinecraftLinkCode {
+  guildId    String
+  uuid       String
+  name       String
+  digest     String
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+
+  @@id([guildId, uuid])
+  @@unique([guildId, digest])
+  @@index([guildId, expiresAt])
+}
+
+model MinecraftLinkAudit {
+  id        String @id @default(cuid())
+  guildId   String
+  actor     String
+  action    String
+  uuid      String?
+  discordId String?
+  detail    String?
+  at        DateTime @default(now())
+
+  @@index([guildId, at])
+}
+
+model MinecraftRoleGrant {
+  guildId   String
+  discordId String
+  roleId    String
+
+  @@id([guildId, discordId, roleId])
+}
+
 model PunishmentForumCase {
   id            String   @id @default(cuid())
   guildId       String

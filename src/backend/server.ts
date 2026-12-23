@@ -27,6 +27,7 @@ import autoReactRoutes from "./routes/autoReact";
 import countingRoutes from "./routes/counting";
 import levelingRoutes from "./routes/leveling";
 import pluginRoutes from "./routes/plugins";
+import minecraftLinks from "./routes/minecraftLinks";
 import geminiRoutes from "./routes/gemini";
 import { startGeminiScheduler } from "./services/geminiReviewService";
 import { startCustomMessageScheduler } from "./services/scheduledCustomMessageService";
@@ -60,6 +61,7 @@ app.use(
 
 app.use(cookieParser());
 app.use(restrictApplicationSession);
+app.use("/api/minecraft-links", express.json({ limit: "256kb" }), minecraftLinks);
 app.use(express.json({ limit: "25mb" }));
 app.use(express.urlencoded({ extended: true, limit: "25mb" }));
 

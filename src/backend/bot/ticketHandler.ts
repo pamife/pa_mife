@@ -49,6 +49,8 @@ import { countingCommand } from "./countingHandler";
 import { levelingCommands } from "./levelingHandler";
 import { moderationCommands } from "./moderationHandler";
 import { punishmentCaseCommand } from "./punishmentCaseHandler";
+import { minecraftLinkCommands } from "./minecraftLinkHandler";
+import { bridgeGuild, snowflakePattern } from "../services/minecraftLinks";
 import { config as openAI } from "../openai/config";
 
 // Register Slash Commands globally for bot
@@ -89,9 +91,13 @@ export async function registerSlashCommands(client: Client) {
     );
 
   try {
-    const results = await Promise.allSettled([ticketCommand, closeRequestCommand, countingCommand, punishmentCaseCommand, ...levelingCommands, ...moderationCommands].map((command) =>
-      client.application.commands.create(command.toJSON())
-    ));
+    const commands = [ticketCommand, closeRequestCommand, countingCommand, punishmentCaseCommand, ...levelingCommands, ...moderationCommands];
+    const registration = commands.map(command => client.application.commands.create(command.toJSON()));
+    const minecraftGuild = bridgeGuild();
+    if (snowflakePattern.test(minecraftGuild) && (process.env.MINECRAFT_LINK_GAME_TOKEN?.length ?? 0) >= 32) {
+      registration.push(...minecraftLinkCommands.map(command => client.application.commands.create(command.toJSON(), minecraftGuild)));
+    }
+    const results = await Promise.allSettled(registration);
     for (const result of results) {
       if (result.status === "rejected") {
         console.error("[TheGodGen Bot] Failed to register slash command:", result.reason);

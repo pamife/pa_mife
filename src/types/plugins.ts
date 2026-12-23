@@ -1,6 +1,7 @@
 export const CHANGELOG_PLUGIN = "changelog-publisher";
 export const GIVEAWAYS_PLUGIN = "giveaways";
 export const PUNISHMENT_CASES_PLUGIN = "punishment-cases";
+export const MINECRAFT_LINKS_PLUGIN = "minecraft-links";
 
 export interface PluginDefinition {
   id: string;
@@ -30,6 +31,13 @@ export const plugins: readonly PluginDefinition[] = [{
   id: PUNISHMENT_CASES_PLUGIN,
   name: "Minecraft-Fälle",
   description: "TGGPunish-Webhooks in Discord-Forumsfälle mit Status und Verlauf umwandeln.",
+  icon: "cases",
+  permission: "manage-server",
+  configurable: true,
+}, {
+  id: MINECRAFT_LINKS_PLUGIN,
+  name: "Minecraft-Anbindung",
+  description: "Minecraft-Konten verknüpfen, verwalten und konfigurierten LuckPerms-Rängen Discord-Rollen zuordnen.",
   icon: "cases",
   permission: "manage-server",
   configurable: true,

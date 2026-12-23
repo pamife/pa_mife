@@ -1,13 +1,15 @@
 import { NextFunction, Request, Response, Router } from "express";
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { changelogDefaults } from "../../types/changelog";
-import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
+import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
 import { punishmentCaseDefaults } from "../../types/punishmentCases";
 import { discordClient } from "../bot/client";
 import { AuthenticatedRequest, requireAuth, requireManageServer, requireTrustedMutation } from "../middleware/authMiddleware";
 import { deleteAnnouncement, deleteDraft, getChangelog, listChangelogs, publishChangelog, saveChangelog } from "../services/changelogService";
 import { isChangelogChannel, parseChangelog, parseChangelogSettings, snowflake, validateDestination } from "../services/changelogValidation";
-import { getGuildPlugin, listGuildPlugins, PluginError, saveGuildPlugin } from "../services/pluginService";
+import { getGuildPlugin, listGuildPlugins, pluginDb, PluginError, saveGuildPlugin } from "../services/pluginService";
+import { bridgeGuild, linkDefaults, linkSettings } from "../services/minecraftLinks";
+import { safeMinecraftRole } from "../services/minecraftRoles";
 import { getUserManageableGuilds } from "../services/guildService";
 import { activation } from "../services/giveaways/store";
 import { parseConfig } from "../services/punishmentCases/config";
@@ -136,8 +138,42 @@ cases.get("/options", endpoint(async (req, res) => {
   });
 }));
 
+const minecraft = Router({ mergeParams: true });
+minecraft.get("/settings", endpoint(async (req, res) => {
+  const row = await getGuildPlugin(req.params.guildId, MINECRAFT_LINKS_PLUGIN);
+  res.json(row ? linkSettings(JSON.parse(row.config)) : linkDefaults);
+}));
+minecraft.put("/settings", endpoint(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = linkSettings(req.body);
+  if (guildId !== bridgeGuild()) throw new PluginError(409, "Dieser Discord-Server ist in der Minecraft-Bridge nicht eingerichtet.");
+  const server = guild(req);
+  const member = await server.members.fetch({ user: req.user!.id, force: true });
+  if (!member.permissions.has(PermissionFlagsBits.Administrator)) {
+    throw new PluginError(403, "Minecraft-Verknüpfungen kann nur ein Discord-Administrator konfigurieren.");
+  }
+  const roles = await server.roles.fetch();
+  if (settings.staffRoles.some(id => id === guildId || !roles.has(id)) || settings.mappings.some(({ role }) => {
+    const candidate = roles.get(role);
+    return !candidate || settings.staffRoles.includes(role) || !safeMinecraftRole(candidate);
+  })) throw new PluginError(400, "Eine Rolle fehlt, ist verwaltet, liegt über dem Bot oder hat sensitive Rechte.");
+  const key = { guildId, pluginId: MINECRAFT_LINKS_PLUGIN };
+  await pluginDb.$transaction([
+    pluginDb.guildPlugin.upsert({ where: { guildId_pluginId: key }, create: { ...key, config: JSON.stringify(settings) },
+      update: { config: JSON.stringify(settings) } }),
+    pluginDb.minecraftLinkAudit.create({ data: { guildId, actor: `discord:${req.user!.id}`, action: "settings", detail: JSON.stringify(settings) } }),
+  ]);
+  res.json(settings);
+}));
+minecraft.get("/options", endpoint(async (req, res) => {
+  const server = guild(req);
+  const roles = await server.roles.fetch();
+  res.json([...roles.values()].filter(role => role.id !== server.id)
+    .map(role => ({ id: role.id, name: role.name, assignable: safeMinecraftRole(role) })));
+}));
+
 const features: Partial<Record<string, Router>> = {
-  [CHANGELOG_PLUGIN]: changelog, [GIVEAWAYS_PLUGIN]: giveaways, [PUNISHMENT_CASES_PLUGIN]: cases,
+  [CHANGELOG_PLUGIN]: changelog, [GIVEAWAYS_PLUGIN]: giveaways, [PUNISHMENT_CASES_PLUGIN]: cases, [MINECRAFT_LINKS_PLUGIN]: minecraft,
 };
 const catalog = Router({ mergeParams: true });
 catalog.get("/", requireManageServer, endpoint(async (req, res) => {
@@ -148,6 +184,20 @@ for (const plugin of plugins) {
   catalog.use(path, permissions[plugin.permission]);
   catalog.patch(path, endpoint(async (req, res) => {
     if (typeof req.body?.enabled !== "boolean") throw new PluginError(400, "Ungültiger Plugin-Status.");
+    if (plugin.id === MINECRAFT_LINKS_PLUGIN) {
+      const guildId = req.params.guildId;
+      const current = await getGuildPlugin(guildId, plugin.id);
+      if (req.body.enabled && (!current || guildId !== bridgeGuild() || (process.env.MINECRAFT_LINK_GAME_TOKEN?.length ?? 0) < 32)) {
+        throw new PluginError(400, "Konfiguriere zuerst die Minecraft-Bridge und das Plugin.");
+      }
+      const key = { guildId, pluginId: plugin.id }, enabled = req.body.enabled as boolean;
+      await pluginDb.$transaction([
+        pluginDb.guildPlugin.upsert({ where: { guildId_pluginId: key }, create: { ...key, enabled, config: JSON.stringify(linkDefaults) }, update: { enabled } }),
+        pluginDb.minecraftLinkAudit.create({ data: { guildId, actor: `discord:${req.user!.id}`, action: enabled ? "enable" : "disable" } }),
+        ...(enabled ? [] : [pluginDb.minecraftLinkCode.deleteMany({ where: { guildId } })]),
+      ]);
+      return res.json({ ...plugin, enabled });
+    }
     if (plugin.id === PUNISHMENT_CASES_PLUGIN && req.body.enabled) {
       const current = await getGuildPlugin(req.params.guildId, plugin.id);
       if (!current) throw new PluginError(400, "Konfiguriere zuerst das Fallmodul.");
@@ -160,7 +210,7 @@ for (const plugin of plugins) {
   }));
 
   const feature = features[plugin.id];
-  if ((plugin.id === GIVEAWAYS_PLUGIN || plugin.id === PUNISHMENT_CASES_PLUGIN) && feature) catalog.use(path, feature);
+  if ((plugin.id === GIVEAWAYS_PLUGIN || plugin.id === PUNISHMENT_CASES_PLUGIN || plugin.id === MINECRAFT_LINKS_PLUGIN) && feature) catalog.use(path, feature);
   else if (feature) catalog.use(path, (req, res, next) => {
     void getGuildPlugin(req.params.guildId, plugin.id).then((row) => {
       if (!row?.enabled) throw new PluginError(409, `${plugin.name} ist für diesen Server deaktiviert.`);

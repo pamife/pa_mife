@@ -65,11 +65,23 @@ async function importCommand(interaction: ChatInputCommandInteraction, channels:
   return "count" in saved && !saved.count ? "Another import was started. Use /case backfill status." : `Import started.\n${preview}`;
 }
 
-async function executeCommand(interaction: ChatInputCommandInteraction, config: Config) {
+export async function showLinkedPlayerCases(interaction: ChatInputCommandInteraction, name: string) {
+  try {
+    const config = await enabledCaseConfig(interaction.guildId!);
+    if (!config) throw new CaseIssue("The Minecraft cases plugin is disabled in this server.");
+    await executeCommand(interaction, config, name);
+  }
+  catch (error) {
+    if (error instanceof CaseIssue) return interaction.editReply({ content: error.detail, allowedMentions: noMentions });
+    throw error;
+  }
+}
+
+async function executeCommand(interaction: ChatInputCommandInteraction, config: Config, linkedName?: string) {
   const member = await interaction.guild?.members.fetch({ user: interaction.user.id, force: true });
   if (!member) throw new CaseIssue("This command is limited to authorized staff.");
   const admin = member.permissions.has(P.Administrator);
-  const sub = interaction.commandName === "cases" ? interaction.options.getString("id") ? "find" : "player"
+  const sub = linkedName ? "player" : interaction.commandName === "cases" ? interaction.options.getString("id") ? "find" : "player"
     : interaction.options.getSubcommand();
   const repair = sub === "sync" ? interaction.options.getString("repair") : null;
   if ((sub === "backfill" || repair) && !admin) throw new CaseIssue("This command requires Administrator.");
@@ -101,9 +113,9 @@ async function executeCommand(interaction: ChatInputCommandInteraction, config: 
   }
   if (sub === "backfill") return reply(await importCommand(interaction, await getChannels(interaction.client, config), config));
   if (sub === "player") {
-    const page = interaction.options.getInteger("page") ?? 1;
+    const page = linkedName ? 1 : interaction.options.getInteger("page") ?? 1;
     const rows = await db.punishmentForumCase.findMany({ where: { ...scope, forumId: config.forumId,
-      playerKey: interaction.options.getString("name", true).trim().toLowerCase() }, orderBy: { punishmentId: "desc" },
+      playerKey: (linkedName ?? interaction.options.getString("name", true)).trim().toLowerCase() }, orderBy: { punishmentId: "desc" },
     skip: (page - 1) * 10, take: 11 });
     return reply(rows.length ? [`Page ${page}`, ...rows.slice(0, 10).map(row =>
       row.threadId && row.sync !== "recovery" ? `[${row.punishmentId}](${url(config.guildId, row.threadId)})` : row.punishmentId),

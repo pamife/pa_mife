@@ -3,15 +3,17 @@
 import { FileText, Gift, Puzzle, Settings2, Shield } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginState } from "@/types/plugins";
+import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginState } from "@/types/plugins";
 import { ChangelogWorkspace } from "./changelog/ChangelogWorkspace";
 import { GiveawayWorkspace } from "./giveaways/GiveawayWorkspace";
 import { PunishmentCaseWorkspace } from "./PunishmentCaseWorkspace";
+import { MinecraftLinksWorkspace } from "./MinecraftLinksWorkspace";
 import { button, panel, requestError } from "./changelog/ui";
 
 const workspaces = {
   [CHANGELOG_PLUGIN]: ChangelogWorkspace, [GIVEAWAYS_PLUGIN]: GiveawayWorkspace,
   [PUNISHMENT_CASES_PLUGIN]: PunishmentCaseWorkspace,
+  [MINECRAFT_LINKS_PLUGIN]: MinecraftLinksWorkspace,
 };
 const icons = { changelog: FileText, gift: Gift, cases: Shield };
 
