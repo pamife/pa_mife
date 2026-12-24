@@ -50,6 +50,7 @@ import { levelingCommands } from "./levelingHandler";
 import { moderationCommands } from "./moderationHandler";
 import { punishmentCaseCommand } from "./punishmentCaseHandler";
 import { minecraftLinkCommands } from "./minecraftLinkHandler";
+import { rewardCommand } from "./rewardHandler";
 import { bridgeGuild, snowflakePattern } from "../services/minecraftLinks";
 import { config as openAI } from "../openai/config";
 
@@ -91,7 +92,7 @@ export async function registerSlashCommands(client: Client) {
     );
 
   try {
-    const commands = [ticketCommand, closeRequestCommand, countingCommand, punishmentCaseCommand, ...levelingCommands, ...moderationCommands];
+    const commands = [ticketCommand, closeRequestCommand, countingCommand, punishmentCaseCommand, rewardCommand, ...levelingCommands, ...moderationCommands];
     const registration = commands.map(command => client.application.commands.create(command.toJSON()));
     const minecraftGuild = bridgeGuild();
     if (snowflakePattern.test(minecraftGuild) && (process.env.MINECRAFT_LINK_GAME_TOKEN?.length ?? 0) >= 32) {

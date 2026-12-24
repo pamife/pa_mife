@@ -1,5 +1,6 @@
 export const CHANGELOG_PLUGIN = "changelog-publisher";
 export const GIVEAWAYS_PLUGIN = "giveaways";
+export const REWARDS_PLUGIN = "reward-claims";
 export const PUNISHMENT_CASES_PLUGIN = "punishment-cases";
 export const MINECRAFT_LINKS_PLUGIN = "minecraft-links";
 
@@ -34,6 +35,13 @@ export const plugins: readonly PluginDefinition[] = [{
   icon: "cases",
   permission: "manage-server",
   configurable: true,
+}, {
+  id: REWARDS_PLUGIN,
+  name: "Reward Claims",
+  description: "Manage reusable Discord role reward campaigns with /rewards.",
+  icon: "gift",
+  permission: "manage-server",
+  configurable: false,
 }, {
   id: MINECRAFT_LINKS_PLUGIN,
   name: "Minecraft-Anbindung",

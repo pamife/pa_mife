@@ -842,6 +842,53 @@ model GuildPlugin {
   @@id([guildId, pluginId])
 }
 
+model RewardCampaign {
+  guildId         String
+  id              String
+  name            String
+  title           String
+  description     String
+  accentColor     Int
+  buttonLabel     String
+  buttonEmoji     String?
+  buttonStyle     Int
+  rewardRoles     String
+  requiredRoles   String
+  startsAt        DateTime?
+  endsAt          DateTime?
+  claimLimit      Int?
+  status          String        @default("draft")
+  channelId       String?
+  messageId       String?
+  revision        Int           @default(0)
+  syncVersion     Int           @default(0)
+  refreshAt       DateTime?
+  updatedAt       DateTime      @updatedAt
+  claims          RewardClaim[]
+
+  @@id([guildId, id])
+  @@index([refreshAt])
+}
+
+model RewardClaim {
+  id            String         @id @default(uuid())
+  guildId       String
+  campaignId    String
+  userId        String
+  activeUserId  String?
+  rewardRoles   String
+  requiredRoles String
+  reservedAt    DateTime       @default(now())
+  claimedAt     DateTime?
+  failedAt      DateTime?
+  resetAt       DateTime?
+  campaign      RewardCampaign @relation(fields: [guildId, campaignId], references: [guildId, id], onDelete: Restrict)
+
+  @@unique([guildId, campaignId, activeUserId])
+  @@index([guildId, campaignId, reservedAt, id])
+  @@index([guildId, claimedAt, failedAt, reservedAt])
+}
+
 model GuildChangelog {
   guildId       String
   id            String

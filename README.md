@@ -400,3 +400,7 @@ Die optionale [OpenAI Integration](docs/openai-integration.md) verbindet ChatGPT
 ## Giveaways
 
 Der [Giveaways-Leitfaden](docs/giveaways.md) beschreibt die Aktivierung, private Gewinnerfreigabe, Preisabholung und das Deployment.
+
+## Reward Claims
+
+Der [Reward-Claims-Leitfaden](docs/reward-claims.md) beschreibt die Einrichtung und Verwaltung von Rollen-Kampagnen über `/rewards`.

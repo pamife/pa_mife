@@ -29,7 +29,8 @@
     "test:moderation-workspace": "tsx scripts/test-moderation-workspace.ts",
     "test:migrations": "tsx scripts/test-moderation-migrations.ts",
     "test:punishment-cases": "tsx scripts/test-punishment-cases.ts",
-    "test:minecraft-links": "tsx scripts/test-minecraft-links.ts"
+    "test:minecraft-links": "tsx scripts/test-minecraft-links.ts",
+    "test:rewards": "tsx scripts/test-rewards.ts"
   },
   "keywords": [
     "discord",

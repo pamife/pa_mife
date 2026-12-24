@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response, Router } from "express";
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { changelogDefaults } from "../../types/changelog";
-import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
+import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, REWARDS_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
 import { punishmentCaseDefaults } from "../../types/punishmentCases";
 import { discordClient } from "../bot/client";
 import { AuthenticatedRequest, requireAuth, requireManageServer, requireTrustedMutation } from "../middleware/authMiddleware";
@@ -12,6 +12,7 @@ import { bridgeGuild, linkDefaults, linkSettings } from "../services/minecraftLi
 import { safeMinecraftRole } from "../services/minecraftRoles";
 import { getUserManageableGuilds } from "../services/guildService";
 import { activation } from "../services/giveaways/store";
+import { activateRewards } from "../services/rewards/campaigns";
 import { parseConfig } from "../services/punishmentCases/config";
 import { CaseIssue, getChannels } from "../services/punishmentCases/delivery";
 import { db } from "../services/punishmentCases/store";
@@ -202,6 +203,10 @@ for (const plugin of plugins) {
       const current = await getGuildPlugin(req.params.guildId, plugin.id);
       if (!current) throw new PluginError(400, "Konfiguriere zuerst das Fallmodul.");
       await validateCaseSettings(req, JSON.parse(current.config));
+    }
+    if (plugin.id === REWARDS_PLUGIN) {
+      const row = await activateRewards(req.params.guildId, req.user!.id, req.body.enabled);
+      return res.json({ ...plugin, enabled: row.enabled });
     }
     const row = plugin.id === GIVEAWAYS_PLUGIN
       ? await activation(req.params.guildId, req.user!, req.body.enabled)
