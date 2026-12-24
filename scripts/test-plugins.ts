@@ -9,7 +9,7 @@ import { ChannelType, Client, ComponentType, DiscordAPIError, Events, MessageCre
 import express from "express";
 import jwt from "jsonwebtoken";
 import { ChangelogContent, changelogDefaults, changelogLimits, newChangelog, newSection } from "../src/types/changelog";
-import { CHANGELOG_PLUGIN, PUNISHMENT_CASES_PLUGIN } from "../src/types/plugins";
+import { CHANGELOG_PLUGIN, PUNISHMENT_CASES_PLUGIN, REWARDS_PLUGIN } from "../src/types/plugins";
 import { punishmentCaseDefaults, punishmentCaseTags } from "../src/types/punishmentCases";
 
 const guildA = "100000000000000001";
@@ -72,6 +72,7 @@ async function exercise() {
   let onAnnouncement: (() => void) | undefined;
 
   function seedGuild(guildId: string, channelId: string) {
+    const highest = { comparePositionTo: (role: { position: number }) => 5 - role.position };
     const role = { id: roleId, guild: { id: guildA }, name: "Release news", position: 1, get mentionable() { return mentionable; } };
     const channel = {
       id: channelId, guildId, name: "announcements", type: ChannelType.GuildAnnouncement, rawPosition: 1,
@@ -113,13 +114,13 @@ async function exercise() {
         : new Map([...(guildId === guildA ? [[roleId, role] as const] : []), [guildId, everyone] as const]) },
       members: {
         cache: new Map(),
-        fetchMe: async () => ({}),
+        fetchMe: async () => ({ permissions: new PermissionsBitField(PermissionFlagsBits.ManageRoles), roles: { highest } }),
         fetch: async (input: string | { user: string }) => {
           const id = typeof input === "string" ? input : input.user;
           if (id === outsider || id === owner) throw new Error("Not a member");
           const discordPermissions = id === admin && authorized ? PermissionFlagsBits.Administrator
             : id === manager && guildId === guildB ? PermissionFlagsBits.ManageGuild : 0n;
-          return { id, guild, permissions: new PermissionsBitField(discordPermissions) };
+          return { id, guild, roles: { highest }, permissions: new PermissionsBitField(discordPermissions) };
         },
       },
     };
@@ -336,6 +337,44 @@ async function exercise() {
     assert.equal(sent.length, count);
     assert.equal((await call(item(2), { method: "DELETE", body: { revision: 0 } })).status, 204);
     assert.equal((await call(item(2))).status, 404);
+
+    problem = undefined;
+    const rewardPlugin = `plugins/${REWARDS_PLUGIN}`;
+    const rewardPath = `${rewardPlugin}/campaigns`;
+    const reward = {
+      id: "web-reward", name: "Web reward", title: "Test reward", description: "An event reward.",
+      accent: "#345678", buttonLabel: "Claim", buttonEmoji: "🎁", buttonStyle: 3,
+      rewardRoles: [roleId], requiredRoles: [], startsAt: "", endsAt: "", claimLimit: "10",
+    };
+    assert.deepEqual(await (await call(rewardPath)).json(), { enabled: false, campaigns: [], hasMore: false });
+    assert.equal((await call(rewardPath, { guild: guildB, user: manager, scope: "plugins" })).status, 403);
+    assert.equal((await call(rewardPath, { method: "POST", body: reward })).status, 409);
+    assert.equal((await call(rewardPlugin, { method: "PATCH", body: { enabled: true } })).status, 200);
+    assert.equal((await call(rewardPath, { method: "POST", origin: "https://untrusted.invalid", body: reward })).status, 403);
+    assert.equal((await call(rewardPath, { method: "POST", body: { ...reward, requiredRoles: [roleId] } })).status, 400);
+    const created = await call(rewardPath, { method: "POST", body: reward });
+    assert.equal(created.status, 201);
+    const row = await created.json();
+    assert.equal(row.status, "draft");
+    assert.equal(row.revision, 0);
+    assert.equal(sent.length, count);
+    assert.equal((await call(rewardPath, { method: "POST", body: reward })).status, 409);
+    assert.deepEqual((await (await call(rewardPath)).json()).campaigns, [row]);
+    const rewardItem = `${rewardPath}/${reward.id}`;
+    assert.deepEqual(await (await call(rewardItem)).json(), row);
+    assert.equal((await call(rewardItem, { method: "PUT", body: { ...reward, revision: 1 } })).status, 409);
+    const updated = await call(rewardItem, { method: "PUT", body: { ...reward, title: "Updated reward", revision: 0 } });
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).title, "Updated reward");
+    assert.equal((await call(`${rewardItem}/publish`, { method: "POST", body: { revision: 1, channelId: channelA } })).status, 400);
+    assert.equal(sent.length, count);
+    const posted = await call(`${rewardItem}/publish`, { method: "POST", body: { revision: 1, channelId: channelA, confirmed: true } });
+    assert.equal(posted.status, 200);
+    assert.equal((await posted.json()).status, "active");
+    assert.equal(sent[count].flags, MessageFlags.IsComponentsV2);
+    const storedReward = await pluginDb.rewardCampaign.findUniqueOrThrow({ where: { guildId_id: { guildId: guildA, id: reward.id } } });
+    assert.equal(storedReward.messageId, messageId);
+    assert.equal(storedReward.claimLimit, 10);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await discordClient.destroy();
@@ -359,7 +398,7 @@ if (process.argv.includes("--exercise")) {
       if (result.error) throw result.error;
       assert.equal(result.status, 0);
     }
-    console.log("Guild plugin, Changelog Publisher and Minecraft case settings and lookup checks passed.");
+    console.log("Guild plugin, Changelog Publisher, Minecraft cases and Reward Claims dashboard checks passed.");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

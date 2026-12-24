@@ -38,10 +38,12 @@ import {
   Download,
   Smile,
   CalendarClock,
+  Gift,
 } from "lucide-react";
 import { useToast } from "../ToastContainer";
 import { api } from "@/lib/api";
 import { QuickImportModal } from "../QuickImportModal";
+import { RewardCampaignsView } from "./RewardCampaignsView";
 
 interface Channel {
   id: string;
@@ -401,7 +403,7 @@ export function CustomMessagesView({
 
   const [savedMessages, setSavedMessages] = useState<CustomMessageData[]>([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"editor" | "library" | "scheduled">("editor");
+  const [activeTab, setActiveTab] = useState<"editor" | "library" | "scheduled" | "rewards">("editor");
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
   const [schedules, setSchedules] = useState<ScheduledMessage[] | null>(null);
@@ -1123,7 +1125,7 @@ export function CustomMessagesView({
   return (
     <div className="flex-1 flex flex-col h-screen overflow-hidden bg-canvas text-slate-200">
       {/* Top Header Bar */}
-      <header className="h-16 border-b border-line bg-canvas px-6 flex items-center justify-between shrink-0 z-20">
+      <header className="z-20 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-canvas px-4 py-2 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
             <MessageSquareText className="w-5 h-5" />
@@ -1138,6 +1140,7 @@ export function CustomMessagesView({
             <p className="text-xs text-slate-400">
               {scheduleEdit
                 ? (editingSent ? "Gesendete Nachricht bearbeiten" : "Geplante Nachricht bearbeiten")
+                : activeTab === "rewards" ? "Create reward campaigns and publish claim announcements"
                 : "Discord-Nachrichten gestalten, sofort senden oder für später planen"}
             </p>
           </div>
@@ -1155,13 +1158,14 @@ export function CustomMessagesView({
               {editingSent ? "Discord-Post aktualisieren" : "Planung speichern"}
             </button>
           </div>
-        ) : <div className="flex items-center gap-2.5">
+        ) : <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           {/* Top View Toggle: Designer vs Saved Library */}
-          <div className="flex items-center p-1 bg-panel rounded-xl border border-line">
+          <div className="flex max-w-full items-center overflow-x-auto whitespace-nowrap rounded-xl border border-line bg-panel p-1">
             <button
               disabled={loading}
+              aria-pressed={activeTab === "editor"}
               onClick={() => setActiveTab("editor")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeTab === "editor"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-slate-400 hover:text-white"
@@ -1172,8 +1176,9 @@ export function CustomMessagesView({
             </button>
             <button
               disabled={loading}
+              aria-pressed={activeTab === "library"}
               onClick={() => setActiveTab("library")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeTab === "library"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-slate-400 hover:text-white"
@@ -1184,14 +1189,20 @@ export function CustomMessagesView({
             </button>
             <button
               disabled={loading}
+              aria-pressed={activeTab === "scheduled"}
               onClick={() => setActiveTab("scheduled")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${activeTab === "scheduled" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"}`}
+              className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${activeTab === "scheduled" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"}`}
             >
               <CalendarClock className="w-3.5 h-3.5" />
               Geplante
             </button>
+            {selectedGuildId && <button type="button" disabled={loading} aria-pressed={activeTab === "rewards"} onClick={() => setActiveTab("rewards")}
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${activeTab === "rewards" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"}`}>
+              <Gift className="w-3.5 h-3.5" /> Reward Claims
+            </button>}
           </div>
 
+          {activeTab !== "rewards" && <>
           {/* Preset Templates Dropdown */}
           <div className="relative group">
             <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-panel hover:bg-raised text-slate-300 text-xs font-semibold border border-line transition-all cursor-pointer">
@@ -1233,11 +1244,16 @@ export function CustomMessagesView({
             <Bookmark className="w-3.5 h-3.5" />
             <span>{currentMessage.id ? "Änderungen speichern" : "Nachricht speichern"}</span>
           </button>
+          </>}
         </div>}
       </header>
 
       {/* Main Content Area */}
-      {activeTab === "scheduled" ? (
+      {activeTab === "rewards" && selectedGuildId ? (
+        <div className="flex-1 overflow-y-auto">
+          <RewardCampaignsView guildId={selectedGuildId} roles={roles} channels={channels} emojis={emojis} />
+        </div>
+      ) : activeTab === "scheduled" ? (
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-4xl mx-auto space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

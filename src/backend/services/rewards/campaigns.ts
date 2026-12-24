@@ -9,7 +9,11 @@ type CampaignSettings = Pick<RewardCampaign, "name" | "title" | "description" | 
   "buttonEmoji" | "buttonStyle" | "rewardRoles" | "requiredRoles" | "startsAt" | "endsAt" | "claimLimit">;
 type CampaignChange = Partial<CampaignSettings> & Partial<Pick<RewardCampaign, "status" | "channelId" | "messageId">>;
 
-export class RewardError extends Error {}
+export class RewardError extends Error {
+  constructor(message: string, public readonly status = 400) {
+    super(message);
+  }
+}
 
 export const rewardChanges = new EventEmitter();
 export const campaignIdPattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -42,12 +46,12 @@ export async function activateRewards(guildId: string, actorId: string, enabled:
 
 export async function getCampaign(key: CampaignKey, tx: Tx = db) {
   const campaign = await tx.rewardCampaign.findUnique({ where: campaignKey(key) });
-  if (!campaign) throw new RewardError("Campaign not found.");
+  if (!campaign) throw new RewardError("Campaign not found.", 404);
   return campaign;
 }
 
 export async function createCampaign(key: CampaignKey, actorId: string,
-  text: Pick<CampaignSettings, "name" | "title" | "description">, source?: RewardCampaign) {
+  draft: Pick<CampaignSettings, "name" | "title" | "description"> & Partial<CampaignSettings>, source?: RewardCampaign) {
   const settings: CampaignSettings = {
     accentColor: source?.accentColor ?? 0x5865f2,
     buttonLabel: source?.buttonLabel ?? "Claim reward",
@@ -57,7 +61,7 @@ export async function createCampaign(key: CampaignKey, actorId: string,
     requiredRoles: source?.requiredRoles ?? "[]",
     startsAt: null, endsAt: null,
     claimLimit: source?.claimLimit ?? null,
-    ...text,
+    ...draft,
   };
   if (!campaignIdPattern.test(key.id)) throw new RewardError("Use 1–32 lowercase letters, numbers, or hyphens for the campaign ID. Start with a letter or number.");
   try {
@@ -71,7 +75,7 @@ export async function createCampaign(key: CampaignKey, actorId: string,
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new RewardError("That campaign ID is already in use.");
+      throw new RewardError("That campaign ID is already in use.", 409);
     }
     throw error;
   }
@@ -89,7 +93,7 @@ export async function changeCampaign(row: RewardCampaign, actorId: string, actio
       where: { ...campaignKeyFields(row), revision: row.revision },
       data: { ...change, revision: { increment: 1 }, ...(change.messageId || row.messageId ? queueRefresh() : {}) },
     });
-    if (!result.count) throw new RewardError("This campaign changed. Open it again and retry.");
+    if (!result.count) throw new RewardError("This campaign changed. Open it again and retry.", 409);
     if (!await rewardsEnabled(row.guildId, tx)) throw new RewardError("Reward Claims is disabled on this server.");
     if (campaignState(row) === "ended") throw new RewardError("This campaign has ended. You can duplicate it to run it again.");
     const campaign = await getCampaign(row, tx);

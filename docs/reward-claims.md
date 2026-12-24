@@ -1,6 +1,10 @@
 # Reward Claims
 
-1. Enable **Reward Claims** on the server's **Plugins** page in the dashboard.
+In the dashboard, open **Nachrichten & Embeds → Reward Claims** and enable the plugin if needed. Create the campaign, configure its roles and schedule, and save it as a draft. The Discord preview updates while you edit. To publish, choose a channel for a saved campaign and confirm publication.
+
+The same campaigns are available in Discord:
+
+1. Enable **Reward Claims** on the server's **Plugins** page in the dashboard if it is still disabled.
 2. As a Discord administrator, run `/rewards` and choose **Create campaign**. The campaign ID is unique within the server and stays the same after creation. Use lowercase letters, digits and hyphens.
 3. Use **Edit rules** to choose at least one reward role. Members must have every required role. Enter start and end times in UTC using `YYYY-MM-DD HH:MM`. A blank start opens claims on publication, a blank end keeps claims open, and a blank limit allows unlimited claims.
 4. Use **Edit appearance** to set the hex accent, button text, optional emoji and button color. **Preview** shows the Components V2 announcement privately. **Publish** posts it to the selected text or announcement channel.

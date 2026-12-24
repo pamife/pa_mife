@@ -38,7 +38,7 @@ export const plugins: readonly PluginDefinition[] = [{
 }, {
   id: REWARDS_PLUGIN,
   name: "Reward Claims",
-  description: "Manage reusable Discord role reward campaigns with /rewards.",
+  description: "Create Discord role reward campaigns in Messages & Embeds or with /rewards.",
   icon: "gift",
   permission: "manage-server",
   configurable: false,

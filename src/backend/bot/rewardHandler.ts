@@ -6,15 +6,16 @@ import {
   type ButtonInteraction, type ChatInputCommandInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction,
 } from "discord.js";
 import { pluginDb as db } from "../services/pluginService";
+import { rewardButtonColors as styles } from "../../types/rewards";
 import { auditReward, campaignIdPattern, campaignState, changeCampaign, claimCounts, claimsCsv, claimsPage, createCampaign,
-  getCampaign, parseUtc, resetClaim, RewardError, rewardsEnabled, roleIds, utcInput } from "../services/rewards/campaigns";
-import { deliverClaim, reserveClaim, validateRewardRoles } from "../services/rewards/claims";
+  getCampaign, resetClaim, RewardError, rewardsEnabled, roleIds, utcInput } from "../services/rewards/campaigns";
+import { deliverClaim, reserveClaim } from "../services/rewards/claims";
+import { rewardAppearance, rewardRules, rewardText } from "../services/rewards/configuration";
 import { announcement, claimPrefix, publishReward, safeMentions, setupRewardAnnouncements } from "../services/rewards/announcements";
 
 const adminPrefix = "rw:admin:";
 const privateFlag = MessageFlags.Ephemeral;
 const pageSize = 20;
-const styles = { blue: ButtonStyle.Primary, gray: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
 const modalActions = new Set(["new", "text", "appearance", "rules", "publish", "duplicate", "reset"]);
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const privateContent = (content: string) => ({ content, allowedMentions: safeMentions });
@@ -133,45 +134,6 @@ function adminModal(action: string, row?: RewardCampaign) {
   }
 }
 
-async function editAppearance(interaction: ModalSubmitInteraction<"cached">) {
-  const value = (id: string) => interaction.fields.getTextInputValue(id).trim();
-  const accent = value("accent");
-  if (!/^#?[\da-f]{6}$/i.test(accent)) throw new RewardError("Enter a six-digit hex color, such as #5865F2.");
-  const buttonLabel = value("label");
-  if (!buttonLabel) throw new RewardError("Enter button text.");
-  const buttonStyle = Number(interaction.fields.getStringSelectValues("style")[0]);
-  if (!Object.values(styles).includes(buttonStyle)) throw new RewardError("Choose a button color.");
-  const buttonEmoji = value("emoji") || null;
-  if (buttonEmoji) {
-    const customEmoji = /^<a?:\w+:(\d{17,20})>$/.exec(buttonEmoji);
-    if (customEmoji) {
-      const emoji = await interaction.guild.emojis.fetch(customEmoji[1]).catch(() => null);
-      if (!emoji?.available) throw new RewardError("Choose a custom emoji from this server that the bot can use.");
-    } else {
-      const graphemes = [...new Intl.Segmenter().segment(buttonEmoji)];
-      const unicodeEmoji = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\ufe0f?\u20e3)/u;
-      if (graphemes.length !== 1 || !unicodeEmoji.test(buttonEmoji)) throw new RewardError("Enter one Unicode emoji or a custom server emoji.");
-    }
-  }
-  return { accentColor: Number.parseInt(accent.replace("#", ""), 16), buttonLabel, buttonStyle, buttonEmoji };
-}
-
-async function editRules(interaction: ModalSubmitInteraction<"cached">) {
-  const value = (id: string) => interaction.fields.getTextInputValue(id).trim();
-  const reward = [...interaction.fields.getSelectedRoles("reward", true).keys()];
-  const required = [...(interaction.fields.getSelectedRoles("required", false)?.keys() ?? [])];
-  if (required.some(id => reward.includes(id))) throw new RewardError("A reward role cannot also be required.");
-  await validateRewardRoles(interaction.guild, reward, required, interaction.user.id);
-  const startsAt = parseUtc(value("start")), endsAt = parseUtc(value("end"));
-  if (startsAt && endsAt && startsAt >= endsAt) throw new RewardError("The end time must be after the start time.");
-  const limit = value("limit");
-  const claimLimit = limit ? Number(limit) : null;
-  if (claimLimit !== null && (!/^\d+$/.test(limit) || claimLimit < 1 || claimLimit > 2_147_483_647)) {
-    throw new RewardError("Enter a whole number between 1 and 2,147,483,647 for the claim limit.");
-  }
-  return { rewardRoles: JSON.stringify(reward), requiredRoles: JSON.stringify(required), startsAt, endsAt, claimLimit };
-}
-
 async function stats(row: RewardCampaign, after?: string) {
   const [counts, claims] = await Promise.all([claimCounts(row), claimsPage(row, 11, after)]);
   const info = `**Claims for ${escapeMarkdown(row.name)}**\nCompleted · ${counts.active}${row.claimLimit === null ? "" : ` / ${row.claimLimit}`}\nPending · ${counts.pending}\nReset · ${counts.reset}\nFailed · ${counts.failed}`;
@@ -201,8 +163,7 @@ async function submit(interaction: ModalSubmitInteraction<"cached">, action: str
   const value = (id: string) => interaction.fields.getTextInputValue(id).trim();
   const actor = interaction.user.id;
   if (action === "text" || action === "new" || action === "duplicate") {
-    const text = { name: value("name"), title: value("title"), description: value("description") };
-    if (Object.values(text).some(field => !field)) throw new RewardError("Fill in the name, title, and description.");
+    const text = rewardText({ name: value("name"), title: value("title"), description: value("description") });
     if (action === "new" || action === "duplicate") {
       if (action === "duplicate" && !row) throw new RewardError("Campaign not found.");
       const copy = await createCampaign({ guildId: interaction.guildId, id: value("id") }, actor, text, row);
@@ -224,10 +185,19 @@ async function submit(interaction: ModalSubmitInteraction<"cached">, action: str
   }
   if (String(row.revision) !== revision) throw new RewardError("This campaign changed. Open the form again.");
   if (action === "appearance") {
-    return panel(await changeCampaign(row, actor, "APPEARANCE_UPDATED", await editAppearance(interaction)), "Appearance saved.");
+    const appearance = await rewardAppearance(interaction.guild, {
+      accent: value("accent"), buttonLabel: value("label"), buttonEmoji: value("emoji"),
+      buttonStyle: Number(interaction.fields.getStringSelectValues("style")[0]),
+    });
+    return panel(await changeCampaign(row, actor, "APPEARANCE_UPDATED", appearance), "Appearance saved.");
   }
   if (action === "rules") {
-    return panel(await changeCampaign(row, actor, "RULES_UPDATED", await editRules(interaction)), "Claim rules saved.");
+    const rules = await rewardRules(interaction.guild, actor, {
+      rewardRoles: [...interaction.fields.getSelectedRoles("reward", true).keys()],
+      requiredRoles: [...(interaction.fields.getSelectedRoles("required", false)?.keys() ?? [])],
+      startsAt: value("start"), endsAt: value("end"), claimLimit: value("limit"),
+    });
+    return panel(await changeCampaign(row, actor, "RULES_UPDATED", rules), "Claim rules saved.");
   }
   const channel = interaction.fields.getSelectedChannels("channel", true).firstKey();
   if (!channel) throw new RewardError("Choose a channel.");

@@ -17,6 +17,7 @@ import { parseConfig } from "../services/punishmentCases/config";
 import { CaseIssue, getChannels } from "../services/punishmentCases/delivery";
 import { db } from "../services/punishmentCases/store";
 import giveaways from "./giveaways";
+import rewards from "./rewards";
 
 const permissions = { "manage-server": requireManageServer } satisfies Record<PluginDefinition["permission"], typeof requireManageServer>;
 
@@ -175,6 +176,7 @@ minecraft.get("/options", endpoint(async (req, res) => {
 
 const features: Partial<Record<string, Router>> = {
   [CHANGELOG_PLUGIN]: changelog, [GIVEAWAYS_PLUGIN]: giveaways, [PUNISHMENT_CASES_PLUGIN]: cases, [MINECRAFT_LINKS_PLUGIN]: minecraft,
+  [REWARDS_PLUGIN]: rewards,
 };
 const catalog = Router({ mergeParams: true });
 catalog.get("/", requireManageServer, endpoint(async (req, res) => {
@@ -215,7 +217,7 @@ for (const plugin of plugins) {
   }));
 
   const feature = features[plugin.id];
-  if ((plugin.id === GIVEAWAYS_PLUGIN || plugin.id === PUNISHMENT_CASES_PLUGIN || plugin.id === MINECRAFT_LINKS_PLUGIN) && feature) catalog.use(path, feature);
+  if ((plugin.id === GIVEAWAYS_PLUGIN || plugin.id === PUNISHMENT_CASES_PLUGIN || plugin.id === MINECRAFT_LINKS_PLUGIN || plugin.id === REWARDS_PLUGIN) && feature) catalog.use(path, feature);
   else if (feature) catalog.use(path, (req, res, next) => {
     void getGuildPlugin(req.params.guildId, plugin.id).then((row) => {
       if (!row?.enabled) throw new PluginError(409, `${plugin.name} ist für diesen Server deaktiviert.`);
