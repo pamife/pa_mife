@@ -14,3 +14,9 @@ transcripts
 *.db
 *.db-journal
 tsconfig.tsbuildinfo
+docs
+*.md
+Dockerfile
+compose.yaml
+systemd
+start.bat
