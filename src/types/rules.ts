@@ -29,7 +29,7 @@ export const rulesLimits = {
 };
 
 export const rulesDefaults: RulesContent = {
-  title: "📜 Serverregeln", intro: "Wähle unten einen Abschnitt aus, um die Regeln zu lesen.", banner: "", footer: "",
+  title: "📜 Server Rules", intro: "Choose a section below to read the rules.", banner: "", footer: "",
   color: "#5865f2", channelId: null, changeChannelId: null, deleteAfterMinutes: 24 * 60, sections: [],
 };
 
@@ -55,7 +55,19 @@ export interface RuleChange {
   deletedAt: string | null;
 }
 
-export const ruleDiffTitles = { added: "🟢 Neu", removed: "🔴 Entfernt", changed: "🟡 Geändert" } as const;
+export const ruleDiffTitles = { added: "🟢 Added", removed: "🔴 Removed", changed: "🟡 Changed" } as const;
+
+const emojiPart = "\\p{Extended_Pictographic}[\\ufe0f\\p{Emoji_Modifier}]?[\\u{e0020}-\\u{e007f}]*";
+const emojiRun = new RegExp(`(?:\\p{Regional_Indicator}{2}|[#*0-9]\\ufe0f?\\u20e3|(?![©®™](?!\\ufe0f))${emojiPart}(?:\\u200d${emojiPart})*)+`, "gu");
+
+/**
+ * Puts Unicode emojis into inline code. Existing code stays as it is, and so do custom server emojis,
+ * because Discord shows those as raw text inside code.
+ */
+export function codeEmojis(text: string) {
+  return text.split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map((part, index) => index % 2 ? part : part.replace(emojiRun, "`$&`")).join("");
+}
 
 export function rulesPublishError(content: RulesContent): string | null {
   if (!content.title.trim()) return "Gib einen Titel ein.";
@@ -64,6 +76,12 @@ export function rulesPublishError(content: RulesContent): string | null {
   if (content.sections.some(({ label, content }) => !label.trim() || !content.trim())) {
     return "Jeder Abschnitt braucht einen Namen und einen Regeltext.";
   }
+  // The code formatting around emojis counts towards Discord's limit of 4,000 characters per message.
+  if (codeEmojis(content.title + content.intro + content.footer).length > 3900) {
+    return "Titel, Einleitung und Fußzeile sind mit den Emojis zusammen zu lang für eine Discord-Nachricht.";
+  }
+  const long = content.sections.find((section) => codeEmojis(section.content).length > 3700);
+  if (long) return `Der Abschnitt „${long.label}“ ist mit seinen Emojis zu lang für eine Discord-Nachricht.`;
   return null;
 }
 
@@ -106,7 +124,7 @@ export function diffRules(before: RulesContent, after: RulesContent): RuleDiff[]
     const lines = diffLines(old, next);
     if (lines.some(({ kind }) => kind === "add" || kind === "del")) result.push({ kind: "changed", title, lines });
   };
-  compare("Hauptnachricht", [before.title, ...before.intro.split("\n")], [after.title, ...after.intro.split("\n")]);
+  compare("Main message", [before.title, ...before.intro.split("\n")], [after.title, ...after.intro.split("\n")]);
 
   const previous = new Map(before.sections.map((section) => [section.id, section]));
   for (const section of after.sections) {

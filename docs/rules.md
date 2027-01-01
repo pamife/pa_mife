@@ -1,6 +1,6 @@
 # Regeln
 
-Das Plugin postet eine Regel-Nachricht mit Knöpfen. Ein Klick zeigt den jeweiligen Abschnitt nur der Person, die geklickt hat. Alle Nachrichten nutzen Components V2.
+Das Plugin postet eine Regel-Nachricht mit Knöpfen. Ein Klick zeigt den jeweiligen Abschnitt nur der Person, die geklickt hat. Alle Nachrichten nutzen Components V2. Die festen Texte auf Discord sind Englisch, das Dashboard ist Deutsch. Unicode-Emojis in Texten erscheinen automatisch als Inline-Code. Knöpfe und eigene Server-Emojis bleiben normal, weil Discord dort keine Formatierung erlaubt beziehungsweise nur den Rohtext zeigen würde.
 
 1. Aktiviere **Regeln** auf der Seite **Plugins** und öffne **Konfigurieren**.
 2. Wähle den Regel-Kanal und lege bis zu 25 Abschnitte mit Knopftext, Emoji, Farbe und Regeltext an.
