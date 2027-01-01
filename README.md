@@ -5,10 +5,10 @@
 ![pa_mife Banner](https://img.shields.io/badge/pa__mife-Obsidian%20Edition%20v2.0-indigo?style=flat-square&logo=discord&logoColor=white)
 
 **Das ultimative, lokale Discord-Server-Management-Panel & Automations-System.**  
-Gebaut mit **Next.js 14, React 18, Tailwind CSS, TypeScript, Discord.js v14, Express, Socket.IO & Prisma (SQLite)**.
+Gebaut mit **Next.js 16, React 18, Tailwind CSS, TypeScript, Discord.js v14, Express, Socket.IO & Prisma (SQLite)**.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
-[![Next.js](https://img.shields.io/badge/Next.js-14.2-black?style=flat-square&logo=next.js)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![Discord.js](https://img.shields.io/badge/Discord.js-v14.15-5865F2?style=flat-square&logo=discord)](https://discord.js.org/)
 [![Prisma](https://img.shields.io/badge/Prisma-SQLite-2D3748?style=flat-square&logo=prisma)](https://www.prisma.io/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-CSS%20v3.4-38B2AC?style=flat-square&logo=tailwind-css)](https://tailwindcss.com/)
@@ -123,7 +123,7 @@ Gebaut mit **Next.js 14, React 18, Tailwind CSS, TypeScript, Discord.js v14, Exp
 
 | Schicht | Technologie |
 |---|---|
-| **Frontend Framework** | [Next.js 14](https://nextjs.org/) (App Router, React 18) |
+| **Frontend Framework** | [Next.js 16](https://nextjs.org/) (App Router, React 18) |
 | **Styling & Design** | [Tailwind CSS](https://tailwindcss.com/), Lucide Icons, Custom Scrollbars |
 | **Backend API** | [Node.js](https://nodejs.org/), [Express.js](https://expressjs.com/), [TypeScript](https://www.typescriptlang.org/) |
 | **Discord API** | [Discord.js v14](https://discord.js.org/) (Gateway & REST) |
@@ -136,7 +136,7 @@ Gebaut mit **Next.js 14, React 18, Tailwind CSS, TypeScript, Discord.js v14, Exp
 ## 📦 Installation & Schnellstart
 
 ### 1. Voraussetzungen
-- **Node.js:** v18.0.0 oder neuer
+- **Node.js:** v20.9.0 oder neuer
 - **npm** (oder `pnpm` / `yarn`)
 - Eine erstellte Discord-Anwendung im [Discord Developer Portal](https://discord.com/developers/applications) mit aktivierten **Privileged Gateway Intents** (Server Members Intent, Message Content Intent).
 
@@ -216,19 +216,19 @@ Trage anschließend die echten Werte in `.env` ein. Die Datei ist durch `.gitign
 DISCORD_TOKEN=
 DISCORD_CLIENT_ID=
 DISCORD_CLIENT_SECRET=
-DISCORD_REDIRECT_URI=http://100.97.89.86:3101/api/auth/callback
+DISCORD_REDIRECT_URI=http://your-server:3101/api/auth/callback
 ALLOWED_USER_ID=
 JWT_SECRET=
-FRONTEND_URL=http://100.97.89.86:3100
-CORS_ORIGINS=http://100.97.89.86:3100,http://192.168.178.176:3100
-NEXT_PUBLIC_API_URL=http://100.97.89.86:3101
+FRONTEND_URL=http://your-server:3100
+CORS_ORIGINS=http://your-server:3100
+NEXT_PUBLIC_API_URL=http://your-server:3101
 DATABASE_URL=file:/data/guildpilot.db
 ```
 
 `JWT_SECRET` muss ein eigener, langer Zufallswert sein. Keine Beispielwerte als echte Zugangsdaten verwenden. Der exakte Discord-OAuth-Redirect lautet:
 
 ```text
-http://100.97.89.86:3101/api/auth/callback
+http://your-server:3101/api/auth/callback
 ```
 
 ### Build und Start
@@ -272,8 +272,8 @@ Im Review-Kanal stehen Kopf, Fragen, Antworten, geschützte Dateilinks und Aktio
 
 ### Aufrufen und überwachen
 
-- Dashboard: `http://100.97.89.86:3100`
-- Backend-Healthcheck: `http://100.97.89.86:3101/api/health`
+- Dashboard: `http://your-server:3100`
+- Backend-Healthcheck: `http://your-server:3101/api/health`
 - Uptime Kuma kann den Backend-Healthcheck oder zusätzlich das Frontend überwachen.
 
 ```bash
