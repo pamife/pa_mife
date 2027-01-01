@@ -45,7 +45,7 @@ export function buildRuleSection(content: RulesContent, section: RuleSection, pu
     .addTextDisplayComponents(text(`## ${[section.emoji, section.label].filter(Boolean).join(" ")}`))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(text(section.content));
-  if (publishedAt) container.addTextDisplayComponents(text(`-# Stand: <t:${Math.floor(publishedAt.getTime() / 1000)}:D>`));
+  if (publishedAt) container.addTextDisplayComponents(text(`-# Last updated: <t:${Math.floor(publishedAt.getTime() / 1000)}:D>`));
   return message([container]);
 }
 
@@ -74,7 +74,7 @@ export function buildRuleChangeMessages(diffs: RuleDiff[], options: {
   const pages: { containers: ContainerBuilder[]; size: number }[] = [];
   for (const diff of diffs) {
     blocks(diff.lines, options.readable).forEach((block, index) => {
-      const content = `### ${ruleDiffTitles[diff.kind]} · ${diff.title}${index ? " (Fortsetzung)" : ""}\n\`\`\`diff\n${block}\n\`\`\``;
+      const content = `### ${ruleDiffTitles[diff.kind]} · ${diff.title}${index ? " (continued)" : ""}\n\`\`\`diff\n${block}\n\`\`\``;
       let page = pages.at(-1);
       if (!page || page.size + content.length > messageBudget || page.containers.length === maxContainers) {
         page = { containers: [], size: 0 };
@@ -88,15 +88,15 @@ export function buildRuleChangeMessages(diffs: RuleDiff[], options: {
   return shown.map(({ containers }, index) => {
     const last = index === shown.length - 1;
     const footer = [
-      ...(last && pages.length > shown.length ? ["Weitere Änderungen passen hier nicht hinein. Lies dazu die aktuellen Regeln."] : []),
-      ...(options.deleteAt ? [`Diese Nachricht wird <t:${Math.floor(options.deleteAt.getTime() / 1000)}:R> automatisch gelöscht.`] : []),
+      ...(last && pages.length > shown.length ? ["There are more changes than fit here. Read the current rules for the full text."] : []),
+      ...(options.deleteAt ? [`This message will be deleted automatically <t:${Math.floor(options.deleteAt.getTime() / 1000)}:R>.`] : []),
     ].map((line) => `-# ${line}`).join("\n");
     return message([
-      ...(index ? [] : [text("## 📝 Die Regeln wurden geändert")]),
+      ...(index ? [] : [text("## 📝 The rules have changed")]),
       ...containers,
       ...(footer ? [text(footer)] : []),
       ...(last ? [new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Zu den aktuellen Regeln").setURL(options.url),
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("View current rules").setURL(options.url),
       )] : []),
     ]);
   });

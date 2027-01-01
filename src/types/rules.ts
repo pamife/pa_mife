@@ -29,7 +29,7 @@ export const rulesLimits = {
 };
 
 export const rulesDefaults: RulesContent = {
-  title: "📜 Serverregeln", intro: "Wähle unten einen Abschnitt aus, um die Regeln zu lesen.", banner: "", footer: "",
+  title: "📜 Server Rules", intro: "Choose a section below to read the rules.", banner: "", footer: "",
   color: "#5865f2", channelId: null, changeChannelId: null, deleteAfterMinutes: 24 * 60, sections: [],
 };
 
@@ -55,7 +55,7 @@ export interface RuleChange {
   deletedAt: string | null;
 }
 
-export const ruleDiffTitles = { added: "🟢 Neu", removed: "🔴 Entfernt", changed: "🟡 Geändert" } as const;
+export const ruleDiffTitles = { added: "🟢 Added", removed: "🔴 Removed", changed: "🟡 Changed" } as const;
 
 export function rulesPublishError(content: RulesContent): string | null {
   if (!content.title.trim()) return "Gib einen Titel ein.";
@@ -106,7 +106,7 @@ export function diffRules(before: RulesContent, after: RulesContent): RuleDiff[]
     const lines = diffLines(old, next);
     if (lines.some(({ kind }) => kind === "add" || kind === "del")) result.push({ kind: "changed", title, lines });
   };
-  compare("Hauptnachricht", [before.title, ...before.intro.split("\n")], [after.title, ...after.intro.split("\n")]);
+  compare("Main message", [before.title, ...before.intro.split("\n")], [after.title, ...after.intro.split("\n")]);
 
   const previous = new Map(before.sections.map((section) => [section.id, section]));
   for (const section of after.sections) {

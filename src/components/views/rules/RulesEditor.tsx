@@ -95,7 +95,7 @@ export function RulesEditor({ content, channels, busy, onChange }: {
         </div>
         <label className={label}>Regeltext
           <textarea className={field} rows={7} value={section.content} maxLength={limits.content}
-            placeholder={"1. Sei respektvoll.\n2. Kein Spam."} onChange={(e) => setSection(index, { content: e.target.value })} />
+            placeholder={"1. Be respectful.\n2. No spam."} onChange={(e) => setSection(index, { content: e.target.value })} />
           <span className={`text-xs font-normal ${muted}`}>Discord-Formatierung ist möglich. {section.content.length} / {limits.content} Zeichen</span>
         </label>
       </div>;

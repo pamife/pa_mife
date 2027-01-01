@@ -46,7 +46,7 @@ async function exercise() {
   const many = buildRuleChangeMessages(diffRules({ ...big, sections: [] }, big), options);
   assert.equal(many.length, 5);
   many.forEach(withinLimits);
-  assert.match(JSON.stringify(many[4]), /Weitere Änderungen/);
+  assert.match(JSON.stringify(many[4]), /more changes/);
   const small = buildRuleChangeMessages(diffRules({ ...big, sections: [] },
     { ...big, sections: big.sections.map((value) => ({ ...value, content: "x" })) }), options);
   small.forEach(withinLimits);
@@ -114,12 +114,12 @@ async function exercise() {
     return reply;
   }
   const chat = `rules:${content.sections[0].id}`;
-  assert.match((await click(chat)).content, /deaktiviert/);
+  assert.match((await click(chat)).content, /disabled/);
   await saveGuildPlugin(guildId, RULES_PLUGIN, { enabled: true });
   const answer = await click(chat);
   assert.equal(answer.flags, MessageFlags.Ephemeral | MessageFlags.IsComponentsV2);
   assert.match(JSON.stringify(answer), /Kein Spam/);
-  assert.match((await click("rules:ffffffffffffffff")).content, /nicht mehr/);
+  assert.match((await click("rules:ffffffffffffffff")).content, /no longer/);
   assert.equal(await click("ticket_open:1"), undefined);
 
   // A change: same main message, red and green lines, scheduled deletion.
@@ -140,9 +140,9 @@ async function exercise() {
   assert.equal(news.body.flags, MessageFlags.IsComponentsV2);
   assert.deepEqual(news.body.allowedMentions, { parse: [] });
   const text = news.body.components.flatMap((part: any) => part.components ?? [part]).map((part: any) => part.content).join("\n");
-  assert.match(text, /Geändert · 💬 Chat\n```diff\n  Sei nett\.\n- Kein Spam\.\n\+ Kein Spam in #news\.\n```/);
-  assert.match(text, /Neu · 💬 Werbung\n```diff\n\+ Keine/);
-  assert.match(text, /Entfernt · 💬 Voice\n```diff\n- Nicht schreien\.\n```/);
+  assert.match(text, /Changed · 💬 Chat\n```diff\n  Sei nett\.\n- Kein Spam\.\n\+ Kein Spam in #news\.\n```/);
+  assert.match(text, /Added · 💬 Werbung\n```diff\n\+ Keine/);
+  assert.match(text, /Removed · 💬 Voice\n```diff\n- Nicht schreien\.\n```/);
   assert.equal(text.match(/```/g)?.length, 6, "rule text must not close the code block");
   assert.match(JSON.stringify(news.body), new RegExp(`channels/${guildId}/${rulesChannel}/${mainId}`));
   assert.match(text, /<t:\d+:R>/);
