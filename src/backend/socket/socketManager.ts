@@ -208,11 +208,11 @@ export function broadcastOwnerEvent(eventName: string, payload: any) {
 }
 
 /**
- * Globaler Event-Broadcast (z. B. für Bot-Status)
+ * Bot-Status geht an alle Clients, Server-Events nur an den jeweiligen Guild-Raum und den Owner,
+ * alles andere (Updates, Neustarts) nur an den Owner.
  */
 export function broadcastEvent(eventName: string, payload: any) {
-  if (io) {
-    io.emit(eventName, payload);
-  }
+  if (eventName === "botStatusChange") io?.emit(eventName, payload);
+  else if (payload?.guildId) broadcastGuildEvent(payload.guildId, eventName, payload);
+  else broadcastOwnerEvent(eventName, payload);
 }
-

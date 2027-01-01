@@ -1,14 +1,23 @@
 import { DiscordAPIError, Guild, PermissionFlagsBits, RESTJSONErrorCodes } from "discord.js";
-import type { RewardClaim } from "@prisma/client";
+import type { Prisma, RewardClaim } from "@prisma/client";
 import { pluginDb as db } from "../pluginService";
 import { campaignKey, campaignKeyFields, campaignState, claimScope, getCampaign, queueRefresh,
   RewardError, rewardChanges, rewardsEnabled, roleIds } from "./campaigns";
 
 type ClaimRequest = { guildId: string; id: string; channelId: string; messageId: string; userId: string };
 
+let pendingWrite: Promise<unknown> = Promise.resolve();
+
+// SQLite has one writer. Overlapping Prisma transactions time out instead of taking turns, so claims queue here.
+function claimTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const result = pendingWrite.then(() => db.$transaction(work));
+  pendingWrite = result.catch(() => undefined);
+  return result;
+}
+
 export async function reserveClaim(request: ClaimRequest, clock = () => new Date()) {
   const { guildId, id, channelId, messageId, userId } = request;
-  return db.$transaction(async tx => {
+  return claimTransaction(async tx => {
     // Take SQLite's write lock before reading the campaign and counting the remaining places.
     await tx.$executeRaw`UPDATE RewardCampaign SET syncVersion = syncVersion WHERE guildId = ${guildId} AND id = ${id}`;
     const row = await getCampaign(request, tx);
@@ -86,7 +95,7 @@ export async function deliverClaim(guild: Guild, claim: RewardClaim) {
       throw new RewardError("The bot could not give you every reward role. Please try again or ask a server administrator.");
     }
     const key = { guildId: current.guildId, id: current.campaignId };
-    const updated = await db.$transaction(async tx => {
+    const updated = await claimTransaction(async tx => {
       const saved = await tx.rewardClaim.updateMany({ where: { id: current.id, claimedAt: null, failedAt: null }, data: { claimedAt: new Date() } });
       if (!saved.count) return false;
       const campaign = await tx.rewardCampaign.findUniqueOrThrow({ where: campaignKey(key) });
