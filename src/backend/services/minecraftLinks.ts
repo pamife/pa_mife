@@ -48,7 +48,7 @@ export async function activeLinks(guildId: string) {
 
 async function requireEnabled(tx: Prisma.TransactionClient, guildId: string) {
   const plugin = await tx.guildPlugin.findUnique({ where: { guildId_pluginId: { guildId, pluginId: MINECRAFT_LINKS_PLUGIN } } });
-  if (!plugin?.enabled) throw new PluginError(404, "Die Minecraft-Anbindung ist deaktiviert.");
+  if (!plugin?.enabled) throw new PluginError(404, "Minecraft linking is disabled.");
 }
 
 export async function issueCode(guildId: string, uuid: string, name: string, ttl: number) {
@@ -69,7 +69,7 @@ export async function issueCode(guildId: string, uuid: string, name: string, ttl
 
 export async function redeemCode(guildId: string, supplied: string, discordId: string, discordName: string) {
   const code = supplied.trim().toUpperCase();
-  if (!codePattern.test(code)) throw new PluginError(400, "Der Code ist ungültig oder abgelaufen.");
+  if (!codePattern.test(code)) throw new PluginError(400, "The code is invalid or has expired.");
   try {
     return await pluginDb.$transaction(async tx => {
       await requireEnabled(tx, guildId);
@@ -77,7 +77,7 @@ export async function redeemCode(guildId: string, supplied: string, discordId: s
       const challenge = await tx.minecraftLinkCode.findUnique({ where: { guildId_digest: { guildId, digest } } });
       if (!challenge || challenge.expiresAt <= now || !(await tx.minecraftLinkCode.deleteMany({
         where: { guildId, digest, expiresAt: { gt: now } },
-      })).count) throw new PluginError(400, "Der Code ist ungültig oder abgelaufen.");
+      })).count) throw new PluginError(400, "The code is invalid or has expired.");
       const { uuid, name } = challenge;
       const link = await tx.minecraftLink.create({ data: { guildId, uuid, name, nameKey: name.toLowerCase(), discordId,
         discordName, discordKey: discordName.toLowerCase() }, select: display });
@@ -85,7 +85,7 @@ export async function redeemCode(guildId: string, supplied: string, discordId: s
       return link;
     });
   } catch (error) {
-    if ((error as { code?: string })?.code === "P2002") throw new PluginError(409, "Eines der Konten ist bereits verknüpft.");
+    if ((error as { code?: string })?.code === "P2002") throw new PluginError(409, "One of these accounts is already linked.");
     throw error;
   }
 }
