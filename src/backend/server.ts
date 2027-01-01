@@ -31,6 +31,7 @@ import minecraftLinks from "./routes/minecraftLinks";
 import geminiRoutes from "./routes/gemini";
 import { startGeminiScheduler } from "./services/geminiReviewService";
 import { startCustomMessageScheduler } from "./services/scheduledCustomMessageService";
+import { startRuleChangeCleanup } from "./services/rulesService";
 import { discordClient } from "./bot/client";
 import moderationRoutes from "./routes/moderation";
 import serverCloneRoutes from "./routes/serverClone";
@@ -151,6 +152,7 @@ server.listen(Number(PORT), HOST, async () => {
   verifySecurityConfiguration();
   startGeminiScheduler(() => discordClient);
   startCustomMessageScheduler(() => discordClient);
+  startRuleChangeCleanup(() => discordClient);
   console.log(`[GuildPilot Backend] Running securely on http://${HOST}:${PORT}`);
   initHourlyRestartScheduler();
   await initDiscordBot();

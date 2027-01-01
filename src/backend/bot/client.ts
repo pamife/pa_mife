@@ -16,6 +16,7 @@ import { setupGiveaways } from "./giveawayHandler";
 import { setupPunishmentCases } from "./punishmentCaseHandler";
 import { setupMinecraftLinks } from "./minecraftLinkHandler";
 import { setupRewards } from "./rewardHandler";
+import { setupRules } from "./rulesHandler";
 
 export let hasMessageContentIntent = true;
 
@@ -52,6 +53,7 @@ function registerClientEvents(client: Client) {
   setupPunishmentCases(client);
   setupMinecraftLinks(client);
   setupRewards(client);
+  setupRules(client);
 
   client.once(Events.ClientReady, (c) => {
     void registerSlashCommands(c);

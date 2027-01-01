@@ -30,7 +30,8 @@
     "test:migrations": "tsx scripts/test-moderation-migrations.ts",
     "test:punishment-cases": "tsx scripts/test-punishment-cases.ts",
     "test:minecraft-links": "tsx scripts/test-minecraft-links.ts",
-    "test:rewards": "tsx scripts/test-rewards.ts"
+    "test:rewards": "tsx scripts/test-rewards.ts",
+    "test:rules": "tsx scripts/test-rules.ts"
   },
   "keywords": [
     "discord",

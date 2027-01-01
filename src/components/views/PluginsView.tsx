@@ -1,21 +1,23 @@
 "use client";
 
-import { FileText, Gift, Puzzle, Settings2, Shield } from "lucide-react";
+import { FileText, Gift, Puzzle, ScrollText, Settings2, Shield } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, PluginState } from "@/types/plugins";
+import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, RULES_PLUGIN, PluginState } from "@/types/plugins";
 import { ChangelogWorkspace } from "./changelog/ChangelogWorkspace";
 import { GiveawayWorkspace } from "./giveaways/GiveawayWorkspace";
 import { PunishmentCaseWorkspace } from "./PunishmentCaseWorkspace";
 import { MinecraftLinksWorkspace } from "./MinecraftLinksWorkspace";
+import { RulesWorkspace } from "./rules/RulesWorkspace";
 import { button, panel, requestError } from "./changelog/ui";
 
 const workspaces = {
   [CHANGELOG_PLUGIN]: ChangelogWorkspace, [GIVEAWAYS_PLUGIN]: GiveawayWorkspace,
   [PUNISHMENT_CASES_PLUGIN]: PunishmentCaseWorkspace,
   [MINECRAFT_LINKS_PLUGIN]: MinecraftLinksWorkspace,
+  [RULES_PLUGIN]: RulesWorkspace,
 };
-const icons = { changelog: FileText, gift: Gift, cases: Shield };
+const icons = { changelog: FileText, gift: Gift, cases: Shield, rules: ScrollText };
 
 export function PluginsView({ guildId }: { guildId: string }) {
   const path = `/guilds/${guildId}/plugins`;
@@ -107,7 +109,7 @@ export function PluginsView({ guildId }: { guildId: string }) {
                   {busy === plugin.id ? "Speichert …" : plugin.enabled ? "Deaktivieren" : "Aktivieren"}
                 </button>
                 {plugin.configurable && workspace && <button type="button" className={button}
-                  onClick={() => setActive(workspace)} disabled={(!plugin.enabled && workspace === CHANGELOG_PLUGIN) || Boolean(busy)}>
+                  onClick={() => setActive(workspace)} disabled={(!plugin.enabled && (workspace === CHANGELOG_PLUGIN || workspace === RULES_PLUGIN)) || Boolean(busy)}>
                   <Settings2 size={15} aria-hidden="true" /> Konfigurieren
                 </button>}
               </div>

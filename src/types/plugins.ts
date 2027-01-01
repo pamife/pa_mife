@@ -3,12 +3,13 @@ export const GIVEAWAYS_PLUGIN = "giveaways";
 export const REWARDS_PLUGIN = "reward-claims";
 export const PUNISHMENT_CASES_PLUGIN = "punishment-cases";
 export const MINECRAFT_LINKS_PLUGIN = "minecraft-links";
+export const RULES_PLUGIN = "rules";
 
 export interface PluginDefinition {
   id: string;
   name: string;
   description: string;
-  icon: "changelog" | "gift" | "cases";
+  icon: "changelog" | "gift" | "cases" | "rules";
   permission: "manage-server";
   configurable: boolean;
   experimental?: boolean;
@@ -47,6 +48,13 @@ export const plugins: readonly PluginDefinition[] = [{
   name: "Minecraft-Anbindung",
   description: "Minecraft-Konten verknüpfen, verwalten und konfigurierten LuckPerms-Rängen Discord-Rollen zuordnen.",
   icon: "cases",
+  permission: "manage-server",
+  configurable: true,
+}, {
+  id: RULES_PLUGIN,
+  name: "Regeln",
+  description: "Regel-Nachricht mit Knöpfen, die jeden Abschnitt privat anzeigen. Änderungen erscheinen als Git-Diff und löschen sich automatisch.",
+  icon: "rules",
   permission: "manage-server",
   configurable: true,
 }];

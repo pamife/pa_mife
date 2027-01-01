@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response, Router } from "express";
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { changelogDefaults } from "../../types/changelog";
-import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, REWARDS_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
+import { CHANGELOG_PLUGIN, GIVEAWAYS_PLUGIN, MINECRAFT_LINKS_PLUGIN, PUNISHMENT_CASES_PLUGIN, REWARDS_PLUGIN, RULES_PLUGIN, PluginDefinition, plugins } from "../../types/plugins";
 import { punishmentCaseDefaults } from "../../types/punishmentCases";
 import { discordClient } from "../bot/client";
 import { AuthenticatedRequest, requireAuth, requireManageServer, requireTrustedMutation } from "../middleware/authMiddleware";
@@ -12,6 +12,8 @@ import { bridgeGuild, linkDefaults, linkSettings } from "../services/minecraftLi
 import { safeMinecraftRole } from "../services/minecraftRoles";
 import { getUserManageableGuilds } from "../services/guildService";
 import { activation } from "../services/giveaways/store";
+import { getRules, listRuleChanges, publishRules, saveRulesDraft } from "../services/rulesService";
+import { parseRules } from "../services/rulesValidation";
 import { activateRewards } from "../services/rewards/campaigns";
 import { parseConfig } from "../services/punishmentCases/config";
 import { CaseIssue, getChannels } from "../services/punishmentCases/delivery";
@@ -40,7 +42,7 @@ function draftId(req: Request) {
 
 function revision(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 2147483647) {
-    throw new PluginError(400, "Ungültige Changelog-Version.");
+    throw new PluginError(400, "Ungültige Version.");
   }
   return value;
 }
@@ -59,7 +61,7 @@ changelog.put("/settings", endpoint(async (req, res) => {
   await saveGuildPlugin(req.params.guildId, CHANGELOG_PLUGIN, { config: JSON.stringify(settings) });
   res.json(settings);
 }));
-changelog.get("/options", endpoint(async (req, res) => {
+const destinationOptions = endpoint(async (req, res) => {
   const server = guild(req);
   const [channels, roles, bot] = await Promise.all([server.channels.fetch(), server.roles.fetch(), server.members.fetchMe()]);
   res.json({
@@ -69,7 +71,8 @@ changelog.get("/options", endpoint(async (req, res) => {
     roles: [...roles.values()].filter(({ id }) => id !== server.id)
       .sort((a, b) => b.position - a.position).map(({ id, name }) => ({ id, name })),
   });
-}));
+});
+changelog.get("/options", destinationOptions);
 changelog.get("/changelogs", endpoint(async (req, res) => {
   const page = typeof req.query.page === "string" ? Number(req.query.page) : 1;
   if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) throw new PluginError(400, "Ungültige Seite.");
@@ -174,9 +177,26 @@ minecraft.get("/options", endpoint(async (req, res) => {
     .map(role => ({ id: role.id, name: role.name, assignable: safeMinecraftRole(role) })));
 }));
 
+const rules = Router({ mergeParams: true });
+rules.get("/state", endpoint(async (req, res) => {
+  res.json(await getRules(req.params.guildId));
+}));
+rules.get("/options", destinationOptions);
+rules.get("/changes", endpoint(async (req, res) => {
+  res.json(await listRuleChanges(req.params.guildId));
+}));
+rules.put("/draft", endpoint(async (req, res) => {
+  res.json(await saveRulesDraft(req.params.guildId, revision(req.body?.revision), parseRules(req.body?.content)));
+}));
+rules.post("/publish", endpoint(async (req, res) => {
+  confirm(req);
+  if (typeof req.body.announce !== "boolean") throw new PluginError(400, "Ungültige Einstellung für die Änderungsnachricht.");
+  res.json(await publishRules(guild(req), revision(req.body.revision), req.body.announce, req.user!));
+}));
+
 const features: Partial<Record<string, Router>> = {
   [CHANGELOG_PLUGIN]: changelog, [GIVEAWAYS_PLUGIN]: giveaways, [PUNISHMENT_CASES_PLUGIN]: cases, [MINECRAFT_LINKS_PLUGIN]: minecraft,
-  [REWARDS_PLUGIN]: rewards,
+  [REWARDS_PLUGIN]: rewards, [RULES_PLUGIN]: rules,
 };
 const catalog = Router({ mergeParams: true });
 catalog.get("/", requireManageServer, endpoint(async (req, res) => {
