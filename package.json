@@ -31,6 +31,7 @@
     "test:punishment-cases": "tsx scripts/test-punishment-cases.ts",
     "test:minecraft-links": "tsx scripts/test-minecraft-links.ts",
     "test:rewards": "tsx scripts/test-rewards.ts",
+    "test:rules": "tsx scripts/test-rules.ts",
     "test:live-events": "tsx scripts/test-live-events.ts"
   },
   "keywords": [

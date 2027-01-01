@@ -404,3 +404,7 @@ Der [Giveaways-Leitfaden](docs/giveaways.md) beschreibt die Aktivierung, private
 ## Reward Claims
 
 Der [Reward-Claims-Leitfaden](docs/reward-claims.md) beschreibt die Einrichtung und Verwaltung von Rollen-Kampagnen über `/rewards`.
+
+## Regeln
+
+Der [Regeln-Leitfaden](docs/rules.md) beschreibt die Regel-Nachricht mit privaten Abschnitten und die Änderungsnachrichten im Git-Diff-Stil.

@@ -9,7 +9,8 @@ import { ChannelType, Client, ComponentType, DiscordAPIError, Events, MessageCre
 import express from "express";
 import jwt from "jsonwebtoken";
 import { ChangelogContent, changelogDefaults, changelogLimits, newChangelog, newSection } from "../src/types/changelog";
-import { CHANGELOG_PLUGIN, PUNISHMENT_CASES_PLUGIN, REWARDS_PLUGIN } from "../src/types/plugins";
+import { CHANGELOG_PLUGIN, PUNISHMENT_CASES_PLUGIN, REWARDS_PLUGIN, RULES_PLUGIN } from "../src/types/plugins";
+import { rulesDefaults } from "../src/types/rules";
 import { punishmentCaseDefaults, punishmentCaseTags } from "../src/types/punishmentCases";
 
 const guildA = "100000000000000001";
@@ -375,6 +376,24 @@ async function exercise() {
     const storedReward = await pluginDb.rewardCampaign.findUniqueOrThrow({ where: { guildId_id: { guildId: guildA, id: reward.id } } });
     assert.equal(storedReward.messageId, messageId);
     assert.equal(storedReward.claimLimit, 10);
+
+    const rulesPath = `plugins/${RULES_PLUGIN}`;
+    const rules = { ...rulesDefaults, channelId: channelA,
+      sections: [{ id: "0123456789abcdef", label: "Chat", emoji: "💬", style: 1, content: "Sei nett." }] };
+    const publishRules = (body: unknown) => call(`${rulesPath}/publish`, { method: "POST", body });
+    assert.equal((await call(`${rulesPath}/state`)).status, 409);
+    assert.equal((await call(rulesPath, { method: "PATCH", body: { enabled: true } })).status, 200);
+    assert.equal((await call(`${rulesPath}/state`, { user: outsider })).status, 403);
+    assert.deepEqual((await (await call(`${rulesPath}/state`)).json()).content, rulesDefaults);
+    assert.equal((await (await call(`${rulesPath}/options`)).json()).channels[0].id, channelA);
+    assert.equal((await call(`${rulesPath}/draft`, { method: "PUT", body: { revision: 0, content: { ...rules, color: "red" } } })).status, 400);
+    assert.equal((await call(`${rulesPath}/draft`, { method: "PUT", body: { revision: 0, content: rules } })).status, 200);
+    assert.equal((await publishRules({ revision: 1, announce: true })).status, 400);
+    const publishedRules = await publishRules({ revision: 1, announce: true, confirmed: true });
+    assert.equal(publishedRules.status, 200);
+    assert.equal((await publishedRules.json()).state.messageId, messageId);
+    assert.equal(sent.at(-1)?.flags, MessageFlags.IsComponentsV2);
+    assert.deepEqual(await (await call(`${rulesPath}/changes`)).json(), []);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await discordClient.destroy();
@@ -398,7 +417,7 @@ if (process.argv.includes("--exercise")) {
       if (result.error) throw result.error;
       assert.equal(result.status, 0);
     }
-    console.log("Guild plugin, Changelog Publisher, Minecraft cases and Reward Claims dashboard checks passed.");
+    console.log("Guild plugin, Changelog Publisher, Minecraft cases, Reward Claims and Rules dashboard checks passed.");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

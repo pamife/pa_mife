@@ -910,6 +910,35 @@ model GuildChangelog {
   @@index([guildId, status, updatedAt])
 }
 
+model GuildRules {
+  guildId     String    @id
+  draft       String
+  published   String?
+  revision    Int       @default(0)
+  channelId   String?
+  messageId   String?
+  publishedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
+model GuildRuleChange {
+  id         String    @id @default(uuid())
+  guildId    String
+  diff       String
+  authorId   String
+  authorName String
+  status     String    @default("pending")
+  channelId  String?
+  messageIds String    @default("[]")
+  deleteAt   DateTime?
+  deletedAt  DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([guildId, status, createdAt])
+  @@index([deletedAt, deleteAt])
+}
+
 model Giveaway {
   id            String   @id
   guildId       String
