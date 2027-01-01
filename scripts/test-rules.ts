@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChannelType, Client, DiscordAPIError, Events, MessageFlags, PermissionFlagsBits, PermissionsBitField } from "discord.js";
-import { diffLines, diffRules, RulesContent, rulesDefaults, rulesLimits } from "../src/types/rules";
+import { codeEmojis, diffLines, diffRules, RulesContent, rulesDefaults, rulesLimits, rulesPublishError } from "../src/types/rules";
 import { RULES_PLUGIN } from "../src/types/plugins";
 
 const guildId = "100000000000000001", rulesChannel = "100000000000000002", newsChannel = "100000000000000003";
@@ -35,6 +35,13 @@ async function exercise() {
 
   assert.deepEqual(diffLines(["a", "b", "c", "d", "e"], ["a", "b", "c", "x", "e"]).map(({ kind, text }) => `${kind}:${text}`),
     ["gap:…", "same:c", "del:d", "add:x", "same:e"]);
+
+  for (const [input, expected] of [
+    ["📜 Rules ⚠️ 1️⃣ 👨‍👩‍👧 👍🏽 🇩🇪", "`📜` Rules `⚠️` `1️⃣` `👨‍👩‍👧` `👍🏽` `🇩🇪`"], ["📜🎉", "`📜🎉`"], ["`📜` x ```🎉```", "`📜` x ```🎉```"],
+    ["1. No spam #2 * © <:pepe:123456789012345678>", "1. No spam #2 * © <:pepe:123456789012345678>"],
+  ]) assert.equal(codeEmojis(input), expected);
+  const emojiRules = { ...rulesDefaults, channelId: rulesChannel, sections: [section(1, "Chat", "📜 ".repeat(1100))] };
+  assert.match(rulesPublishError(emojiRules) ?? "", /zu lang/);
 
   // Discord limits at maximum size.
   const big: RulesContent = { ...rulesDefaults, title: "T".repeat(rulesLimits.title), intro: "i".repeat(rulesLimits.intro),
@@ -140,9 +147,9 @@ async function exercise() {
   assert.equal(news.body.flags, MessageFlags.IsComponentsV2);
   assert.deepEqual(news.body.allowedMentions, { parse: [] });
   const text = news.body.components.flatMap((part: any) => part.components ?? [part]).map((part: any) => part.content).join("\n");
-  assert.match(text, /Changed · 💬 Chat\n```diff\n  Sei nett\.\n- Kein Spam\.\n\+ Kein Spam in #news\.\n```/);
-  assert.match(text, /Added · 💬 Werbung\n```diff\n\+ Keine/);
-  assert.match(text, /Removed · 💬 Voice\n```diff\n- Nicht schreien\.\n```/);
+  assert.match(text, /`🟡` Changed · `💬` Chat\n```diff\n  Sei nett\.\n- Kein Spam\.\n\+ Kein Spam in #news\.\n```/);
+  assert.match(text, /Added · `💬` Werbung\n```diff\n\+ Keine/);
+  assert.match(text, /Removed · `💬` Voice\n```diff\n- Nicht schreien\.\n```/);
   assert.equal(text.match(/```/g)?.length, 6, "rule text must not close the code block");
   assert.match(JSON.stringify(news.body), new RegExp(`channels/${guildId}/${rulesChannel}/${mainId}`));
   assert.match(text, /<t:\d+:R>/);
