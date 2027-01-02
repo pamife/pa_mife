@@ -58,6 +58,17 @@ async function exercise() {
     { ...big, sections: big.sections.map((value) => ({ ...value, content: "x" })) }), options);
   small.forEach(withinLimits);
 
+  // Formatting characters disappear unless they are the change itself.
+  const change = (before: string, after: string) => JSON.stringify(buildRuleChangeMessages(diffRules(
+    { ...big, sections: [section(1, "A", before)] }, { ...big, sections: [section(1, "A", after)] }), options));
+  assert.match(change("**§1** Old", "**§1** New"), /- §1 Old.*\+ §1 New/);
+  assert.match(change("**§1** Rule", "§1 Rule"), /- \*\*§1\*\* Rule.*\+ §1 Rule/);
+  const lines = (word: string) => Array.from({ length: 100 }, (_, i) => `same ${i}\n${word} ${i}`).join("\n");
+  const scattered = buildRuleChangeMessages(diffRules({ ...big, sections: [section(1, "L".repeat(80), lines("old"))] },
+    { ...big, sections: [section(1, "L".repeat(80), lines("new"))] }), options);
+  assert.equal(scattered.length, 5);
+  scattered.forEach(withinLimits);
+
   const content = parseRules({ ...rulesDefaults, channelId: rulesChannel, changeChannelId: newsChannel, deleteAfterMinutes: 60,
     sections: [section(1, "Chat", "Sei nett.\nKein Spam."), section(2, "Voice", "Nicht schreien.")] });
   for (const bad of [{ color: "red" }, { deleteAfterMinutes: -1 }, { banner: "http://example.com" }, { channelId: "1" },
@@ -147,10 +158,12 @@ async function exercise() {
   assert.equal(news.body.flags, MessageFlags.IsComponentsV2);
   assert.deepEqual(news.body.allowedMentions, { parse: [] });
   const text = news.body.components.flatMap((part: any) => part.components ?? [part]).map((part: any) => part.content).join("\n");
-  assert.match(text, /`🟡` Changed · `💬` Chat\n```diff\n  Sei nett\.\n- Kein Spam\.\n\+ Kein Spam in #news\.\n```/);
+  assert.match(text, /### `🟡` Changed · `💬` Chat\n\*\*`🔴` Removed\*\*\n```diff\n- Kein Spam\.\n```\n\*\*`🟢` Added\*\*\n```diff\n\+ Kein Spam in #news\.\n```/);
   assert.match(text, /Added · `💬` Werbung\n```diff\n\+ Keine/);
   assert.match(text, /Removed · `💬` Voice\n```diff\n- Nicht schreien\.\n```/);
-  assert.equal(text.match(/```/g)?.length, 6, "rule text must not close the code block");
+  const colors = news.body.components.filter((part: any) => part.accent_color).map((part: any) => part.accent_color);
+  assert.deepEqual(colors, [0xed4245, 0x3ba55d, 0x3ba55d, 0xed4245], "phones only show the container colors");
+  assert.equal(text.match(/```/g)?.length, 8, "rule text must not close the code block");
   assert.match(JSON.stringify(news.body), new RegExp(`channels/${guildId}/${rulesChannel}/${mainId}`));
   assert.match(text, /<t:\d+:R>/);
 

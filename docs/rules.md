@@ -8,6 +8,6 @@ Das Plugin postet eine Regel-Nachricht mit Knöpfen. Ein Klick zeigt den jeweili
 
 Ändert sich nach der ersten Veröffentlichung ein Regeltext, sendet der Bot zusätzlich eine Änderungsnachricht im Git-Diff-Stil: `+` in Grün für neue und `-` in Rot für gelöschte Zeilen. Reihenfolge, Farben und Emojis zählen nicht als Regeländerung. Für kleine Korrekturen lässt sich die Nachricht beim Veröffentlichen abwählen. Sehr große Änderungen werden nach fünf Nachrichten gekürzt; der **Verlauf** im Dashboard zeigt die letzten 20 Änderungen vollständig.
 
-Änderungsnachrichten löschen sich nach der eingestellten Zeit, standardmäßig nach 24 Stunden. Der Termin liegt in der Datenbank und übersteht Neustarts. Schlägt das Löschen fehl, versucht der Bot es mehrmals erneut. Die Farben im Codeblock zeigt Discord nicht in jeder App an, der farbige Rand und die Zeichen `+` und `-` sind überall sichtbar.
+Änderungsnachrichten löschen sich nach der eingestellten Zeit, standardmäßig nach 24 Stunden. Der Termin liegt in der Datenbank und übersteht Neustarts. Schlägt das Löschen fehl, versucht der Bot es mehrmals erneut. Gelöschte Zeilen stehen in einem Kasten mit rotem Rand, neue in einem mit grünem Rand, weil die Discord-App am Handy Codeblöcke nicht einfärbt. Fett, unterstrichen und durchgestrichen wird im Codeblock ohne Formatierungszeichen angezeigt.
 
 Der Bot braucht in den gewählten Kanälen **Kanal ansehen** und **Nachrichten senden**. Lokaler Test: `npm run test:rules`.
